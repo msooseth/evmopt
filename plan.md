@@ -136,7 +136,7 @@ Stack-local windows proposing candidates for the checker:
   with memory/storage/KECCAK/`PUSH [tag]` that we treat as barriers (stage 8).
 - [todo] Check gasol's blocks with memory/storage ops (needs stage 8).
 
-### 7. SSA lift / rewrite / lower (block level) [wip]
+### 7. SSA lift / rewrite / lower (block level) [done]
 - [done] Lowering by goal-directed search (`Search.lean`): Dijkstra on gas over normalised
   symbolic states; moves restricted to DUP/SWAP within the original depth, POP, target
   constants, ops producing target subterms. Validated by `check`; `optimizeBlock_sound`.
@@ -146,15 +146,24 @@ Stack-local windows proposing candidates for the checker:
   SELFBALANCE BASEFEE (static gas, read-only frame σ threaded through `run`/`eval`;
   CODESIZE excluded: it observes the rewritten code). Corpus: stack-op gas -2.1%.
 - [done] `AND(CALLER|ORIGIN|ADDRESS|COINBASE, 2^160-1) → X` (gasol type-2).
-- [todo] `PUSH [tag]` as opaque constants.
+- [done] `PUSH [tag]` as opaque constants (stage 8, assembler constants).
 - [done] `dupZero`: DUP of a known-zero item → PUSH0 (checked candidate).
 - [done] Greedy scheduler (`greedy`): demand-counted emission with CSE (DUP1 keeps a copy
   while uses remain), last-use consumption in place / by SWAP, solc-style constant recipes
   (`PUSH0 NOT`, `1 DUP1 k SHL SUB`, `m s SHL`), then a DUP/POP/SWAP shuffle to the goal.
   Candidates ranked by gas + 3·bytes; `tryCand` requires check ∧ size policy ∧ better score.
   vs gasol (28 contracts, stack-only blocks): ours better on 57, gasol on 14.
-- [todo] Remaining gasol wins: deep-stack reorderings (e.g. `SWAP8 POP … SWAP3 POP POP`).
-- [todo] SSA with explicit sharing (CSE, dead-value elimination) over `Term` DAGs.
+- [done] Remaining gasol wins: 5-wide windows at every position (`smallWindows`) find in-place
+  updates at depth (`PUSH 0x20 DUP4 ADD SWAP3 POP` → `SWAP2 PUSH1 0x20 ADD SWAP2`) that
+  whole-block search misses (no hit in 300k nodes). gasol better on 16 -> 5 stack-only blocks;
+  corpus (30 contracts) gas saved 20085 -> 23389, wall 147 s -> 186 s on 16 cores. The 5 left
+  are one block shape (`… DUP4 PUSH1 0x01 DUP3 MUL DUP4 ADD GT ISZERO`) needing a global
+  reorder (deep operand first, in-place result into a dead slot); not pursued.
+- [done] Sharing: CSE and dead-value elimination already happen in the greedy scheduler
+  (demand counts over structurally equal subterms). What tree terms lack is sharing in the
+  representation: `DUP1 ADD` x n builds 2^n nodes (n = 16: 4 s, n = 24: hours). A linear
+  pre-pass (`maxTermSize`) leaves blocks above 4096 nodes unchanged (`verify` refuses them);
+  no corpus block reaches the limit, so a hash-consed DAG checker is not worth it now.
 
 ### 8. Memory, storage, KECCAK (next) [todo]
 Goal: optimise the blocks we now cut at barriers, and validate gasol's memory/storage

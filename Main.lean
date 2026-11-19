@@ -25,6 +25,9 @@ def verifyPair (f : Fork) (a b : String) : IO UInt32 := do
   let pb := pa.bind fun (_, tbl) => tagItems tbl (parseBlock b)
   match pa.map (·.1), pb.map (·.1) with
   | some x, some y =>
+    if max (maxTermSize x) (maxTermSize y) > termSizeLimit then
+      IO.println s!"not checked: a symbolic term exceeds {termSizeLimit} nodes"
+      return 2
     let ok := xcheck f x y
     if ok then
       IO.println s!"verified: equivalent, gas {xcost f x} -> {xcost f y}"
@@ -117,15 +120,15 @@ def gasolCmp (f : Fork) (orig opt : String) (verbose : Bool) : IO Unit := do
           mSize.2.2 + (xv.map itemsSize).sum)
         match stackOnly (body xo), stackOnly (body xg) with
         | some b, some b' =>
-          let ours := optimizeBlock f b
+          let ours := optimizeX f (b.map .base)
           let gasolOk := b == b' || check f b b'
           let cg := if gasolOk then cost f b' else cost f b
-          gOrig := gOrig + cost f b; gGasol := gGasol + cg; gOurs := gOurs + cost f ours
-          if cost f ours < cg then oursBetter := oursBetter + 1
-          else if cg < cost f ours then
+          gOrig := gOrig + cost f b; gGasol := gGasol + cg; gOurs := gOurs + xcost f ours
+          if xcost f ours < cg then oursBetter := oursBetter + 1
+          else if cg < xcost f ours then
             gasolBetter := gasolBetter + 1
             if verbose then
-              IO.println s!"[gasol better] {showBlock b}\n  gasol: {showBlock b'}\n  ours:  {showBlock ours}"
+              IO.println s!"[gasol better] {showBlock b}\n  gasol: {showBlock b'}\n  ours:  {showX ours}"
           if b == b' then nSame := nSame + 1
           else if check f b b' then
             nOk := nOk + 1; gasBefore := gasBefore + cost f b; gasAfter := gasAfter + cost f b'

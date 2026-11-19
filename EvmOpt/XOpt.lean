@@ -212,10 +212,41 @@ def searchStage (f : Fork) (b b2 : XBlock) : XBlock :=
     tryOpt f (xsearch f b2) b2
   else b2
 
+def smallWindows (f : Fork) (b : XBlock) : XBlock :=
+  if b.length ≥ 5 then xtry f b (windowOpt f b 5 1) else b
+
+/-- Long blocks: 8-wide windows; then 5-wide windows at every position, which find in-place
+    updates (`PUSH c DUPk op SWAPk POP` → `SWAPk' PUSH c op SWAPk'`) that whole-block search
+    misses on deep stacks. -/
 def windowStage (f : Fork) (b3 : XBlock) : XBlock :=
-  if b3.length > 12 then xtry f b3 (windowOpt f b3) else b3
+  smallWindows f (if b3.length > 12 then xtry f b3 (windowOpt f b3) else b3)
+
+/-- Largest term tree the block's lift builds. Terms are trees, so `DUP1 ADD` repeated `n`
+    times builds `2^n` nodes; normalising and comparing them is exponential. -/
+def maxTermSize (b : XBlock) : Nat := Id.run do
+  let mut stk : List Nat := []
+  let mut mx := 1
+  for x in b do
+    let need := match x with
+      | .base i => i.need
+      | .mem m => m.arity
+      | .tag _ => 0
+    stk := stk ++ List.replicate (need - stk.length) 1
+    stk := match x with
+      | .base (.push _) | .tag _ => 1 :: stk
+      | .base (.dup n) => stk.getD n.val 1 :: stk
+      | .base (.swap n) => (stk.exchange 0 (n.val + 1)).getD stk
+      | .base .pop => stk.tail
+      | .base (.op o) => (1 + (stk.take o.arity).sum) :: stk.drop o.arity
+      | .base (.env e) => (1 + (stk.take e.arity).sum) :: stk.drop e.arity
+      | .mem m => (if m.pushes then [1] else []) ++ stk.drop m.arity
+    mx := max mx (stk.head?.getD 1)
+  return mx
+
+def termSizeLimit : Nat := 4096
 
 def optimizeX (f : Fork) (b : XBlock) : XBlock :=
+  if maxTermSize b > termSizeLimit then b else
   let b1 := xtry f b (segOpt f b)
   let b2 := tryOpt f (xgreedy f b1) b1
   windowStage f (searchStage f b b2)
@@ -230,15 +261,24 @@ theorem searchStage_good {f : Fork} {ρ : Nat → List UInt8} {s0 s1 : State} {b
 theorem windowStage_good {f : Fork} {ρ : Nat → List UInt8} {s0 s1 : State} {b3 : XBlock}
     (hρ : TagsFit ρ) (hl : s0.stack.length ≤ 1024) (hg : Good f ρ s0 s1 b3) :
     Good f ρ s0 s1 (windowStage f b3) := by
-  unfold windowStage; split
-  · exact xtry_good hρ hl hg _
-  · exact hg
+  have h4 : Good f ρ s0 s1 (if b3.length > 12 then xtry f b3 (windowOpt f b3) else b3) := by
+    split
+    · exact xtry_good hρ hl hg _
+    · exact hg
+  unfold windowStage
+  generalize (if b3.length > 12 then xtry f b3 (windowOpt f b3) else b3) = b4 at h4 ⊢
+  unfold smallWindows; split
+  · exact xtry_good hρ hl h4 _
+  · exact h4
 
 /-- **Optimiser soundness.** For every tag assignment, if the assembled original runs from
     `s0` to `s1`, the assembled optimised block reaches `s1` except pc, with no less gas. -/
 theorem optimizeX_sound {f : Fork} {ρ : Nat → List UInt8} {b : XBlock} {s0 s1 : State}
     (hρ : TagsFit ρ) (hl : s0.stack.length ≤ 1024) (h : xrun f (assemble ρ b) s0 = some s1) :
     Good f ρ s0 s1 (optimizeX f b) := by
+  unfold optimizeX
+  split
+  · exact good_refl h
   have h1 := xtry_good hρ hl (good_refl h) (segOpt f b)
   have h2 := tryOpt_good hρ hl h1 (xgreedy f (xtry f b (segOpt f b)))
   exact windowStage_good hρ hl (searchStage_good hρ hl h2)

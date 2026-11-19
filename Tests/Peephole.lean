@@ -146,3 +146,11 @@ def topt (s : String) (f : Fork := .Cancun) : String :=
 -- a tag is not a known constant: no folding through it
 #guard topt "PUSH [tag] 7 PUSH1 0x00 ADD" = "PUSH [tag] 7"
 #guard topt "PUSH [tag] 7 PUSH [tag] 8 EQ" = "PUSH [tag] 7 PUSH [tag] 8 EQ"
+
+-- 5-wide windows find in-place updates at depth (gasol's SWAP3 PUSH1 0x20 ADD SWAP3 form)
+#guard xopt "SWAP8 POP PUSH1 0x20 DUP4 ADD SWAP3 POP POP PUSH1 0x01 ADD"
+  = "SWAP8 POP SWAP2 PUSH1 0x20 ADD SWAP2 POP PUSH1 0x01 ADD"
+-- exponential term trees are left alone instead of hanging the optimiser
+def dupAdd (n : Nat) : String := "CALLER" ++ String.join (List.replicate n " DUP1 ADD")
+#guard maxTermSize (xblk (dupAdd 24)) > termSizeLimit
+#guard xopt (dupAdd 24) = "CALLER" ++ String.join (List.replicate 24 " DUP1 ADD")

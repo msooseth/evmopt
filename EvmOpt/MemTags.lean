@@ -158,6 +158,46 @@ theorem effRun_congr (σ0 : State) (stk0 : List UInt256) :
     have := ha (i + 1) (by simp; omega) (by simp; omega) R'
     simpa using this
 
+theorem effGuard_congr (σ0 : State) (stk0 : List UInt256) (g0 : Nat) :
+    ∀ (E1 E2 : List (MemOp × List Term)) (G1 G2 : List Nat) (t : State) (R : List UInt256)
+      (g : Nat),
+    E1.map (·.1) = E2.map (·.1) →
+    (∀ (i : Nat) (h1 : i < E1.length) (h2 : i < E2.length) (R' : List UInt256),
+      E1[i].2.map (·.eval ⟨σ0, stk0, R', fun _ => 0⟩) =
+        E2[i].2.map (·.eval ⟨σ0, stk0, R', fun _ => 0⟩)) →
+    gasOk E1 G1 G2 = true →
+    effGuard σ0 stk0 g0 E1 G1 t R g = true → effGuard σ0 stk0 g0 E2 G2 t R g = true
+  | [], [], _, _, _, _, _, _, _, _, _ => by simp [effGuard]
+  | [], _ :: _, _, _, _, _, _, h, _, _, _ => by simp at h
+  | _ :: _, [], _, _, _, _, _, h, _, _, _ => by simp at h
+  | (m1, a1) :: E1, (m2, a2) :: E2, [], _, _, _, _, _, _, hg, _ => by simp [gasOk] at hg
+  | (m1, a1) :: E1, (m2, a2) :: E2, _ :: _, [], _, _, _, _, _, hg, _ => by simp [gasOk] at hg
+  | (m1, a1) :: E1, (m2, a2) :: E2, g1 :: G1, g2 :: G2, t, R, g, hm, ha, hg, h => by
+    simp only [List.map_cons, List.cons.injEq] at hm
+    obtain ⟨rfl, hm⟩ := hm
+    have h0 := ha 0 (by simp) (by simp) R
+    simp only [List.getElem_cons_zero] at h0
+    simp only [gasOk, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true,
+      decide_eq_true_eq] at hg
+    simp only [effGuard, Bool.and_eq_true, h0] at h ⊢
+    refine ⟨?_, effGuard_congr σ0 stk0 g0 E1 E2 G1 G2 _ _ _ hm ?_ hg.2 h.2⟩
+    · rcases hg.1 with hd | hle
+      · rw [MemOp.guard_indep m1 hd t _ (g0 - g1 - g)]; exact h.1
+      · exact MemOp.guard_mono m1 t (by omega) h.1
+    · intro i h1 h2 R'
+      have := ha (i + 1) (by simp; omega) (by simp; omega) R'
+      simpa using this
+
+theorem gasOk_map (F : MemOp × List Term → List Term) :
+    ∀ (E : List (MemOp × List Term)) (G G' : List Nat),
+    gasOk (E.map fun e => (e.1, F e)) G G' = gasOk E G G'
+  | [], [], [] => rfl
+  | [], [], _ :: _ => rfl
+  | [], _ :: _, _ => rfl
+  | _ :: _, [], _ => rfl
+  | _ :: _, _ :: _, [] => rfl
+  | e :: E, g :: G, g' :: G' => by simp only [List.map_cons, gasOk, gasOk_map F E G G']
+
 theorem conc_subst (v : Nat → UInt256) (ρ : Ctx) (S : SState) :
     conc ρ (S.subst v) = conc { ρ with tags := v } S := by
   simp [conc, SState.subst, Term.eval_subst]
@@ -175,7 +215,7 @@ theorem xcheck_sound_asm {f : Fork} {b b' : XBlock} {s0 s1 : State} (ρ : Nat �
   split at hc <;> try contradiction
   next X X' hX hX' =>
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
-  obtain ⟨⟨⟨⟨hE, hd⟩, hsl⟩, hsc⟩, hts⟩ := hc
+  obtain ⟨⟨⟨⟨⟨hE, hd⟩, hsl⟩, hsc⟩, hgas⟩, hts⟩ := hc
   have hinit : XSState.init.subst (tagVal ρ) = XSState.init := by
     simp [XSState.subst, XSState.init, SState.subst, SState.init]
   have hA := xsrun_assemble f ρ hρ b XSState.init
@@ -188,43 +228,85 @@ theorem xcheck_sound_asm {f : Fork} {b b' : XBlock} {s0 s1 : State} (ρ : Nat �
   have h2 := xsrun_xrun f s0 _ _ _ s0 (assemble_noTags ρ b') (XInv_init s0 hl) hA'
   rw [h1] at h
   -- the effect replays agree: same ops, argument values agree under the tag values
+  have hops : (X.subst (tagVal ρ)).E.map (·.1) = (X'.subst (tagVal ρ)).E.map (·.1) := by
+    have := congrArg (List.map (·.1)) hE
+    simpa [normE, XSState.subst, Function.comp_def] using this
+  have hargs : ∀ (i : Nat) (h1 : i < (X.subst (tagVal ρ)).E.length)
+      (h2 : i < (X'.subst (tagVal ρ)).E.length) (R' : List UInt256),
+      (X.subst (tagVal ρ)).E[i].2.map (·.eval ⟨s0, s0.stack, R', fun _ => 0⟩) =
+        (X'.subst (tagVal ρ)).E[i].2.map (·.eval ⟨s0, s0.stack, R', fun _ => 0⟩) := by
+    intro i h1 h2 R'
+    have hi := congrArg (fun l => l[i]?) hE
+    simp only [normE, List.getElem?_map] at hi
+    simp only [XSState.subst, List.length_map] at h1 h2
+    rw [List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2] at hi
+    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hi
+    simp only [XSState.subst, List.getElem_map, List.map_map]
+    have := map_eval_of_norm (ρ := ⟨s0, s0.stack, R', tagVal ρ⟩) hi.2
+    simp only [Function.comp_def, Term.eval_subst]
+    exact this
   have hr : effRun s0 s0.stack (X'.subst (tagVal ρ)).E s0 [] 0 =
-      effRun s0 s0.stack (X.subst (tagVal ρ)).E s0 [] 0 := by
-    apply effRun_congr
-    · have hops : X.E.map (·.1) = X'.E.map (·.1) := by
-        have := congrArg (List.map (·.1)) hE
-        simpa [normE, Function.comp_def] using this
-      simpa [XSState.subst, Function.comp_def] using hops.symm
-    · intro i h1 h2 R'
-      have hlen : X.E.length = X'.E.length := by
-        have := congrArg List.length hE; simpa [normE] using this
-      have hi := congrArg (fun l => l[i]?) hE
-      simp only [normE, List.getElem?_map] at hi
-      simp only [XSState.subst, List.length_map] at h1 h2
-      rw [List.getElem?_eq_getElem h2, List.getElem?_eq_getElem (by omega)] at hi
-      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hi
-      simp only [XSState.subst, List.getElem_map, List.map_map]
-      have := map_eval_of_norm (ρ := ⟨s0, s0.stack, R', tagVal ρ⟩) hi.2
-      simp only [Function.comp_def, Term.eval_subst]
-      exact this.symm
+      effRun s0 s0.stack (X.subst (tagVal ρ)).E s0 [] 0 :=
+    effRun_congr _ _ _ _ _ _ _ hops.symm (fun i h1 h2 R' => (hargs i h2 h1 R').symm)
   unfold XFinal at h h2
   rw [hr] at h2
   dsimp only at h h2
   split at h <;> try contradiction
   next hcond =>
-  obtain ⟨c1, c2, c3⟩ := hcond
+  obtain ⟨c1, c2, c3, c4⟩ := hcond
+  have c4' := effGuard_congr _ _ _ _ _ _ X'.G _ _ _ hops hargs
+    (by simpa [XSState.subst, gasOk_map] using hgas) c4
   simp only [Option.some.injEq] at h
   subst h
-  simp only [XSState.subst, SState.subst] at c1 c2 c3 h2 ⊢
-  have hc' : X'.S.d ≤ s0.stack.length ∧ (s0.stack.length : Int) - X'.S.d ≤ X'.S.slack ∧
-      X'.sc + (effRun s0 s0.stack (List.map (fun e => (e.fst, List.map (Term.subst (tagVal ρ)) e.snd))
-        X.E) s0 [] 0).2.2 ≤ s0.gasAvailable := ⟨by omega, by omega, by omega⟩
-  simp only [hc'.1, hc'.2.1, hc'.2.2, and_self, ↓reduceIte] at h2
+  simp only [XSState.subst, SState.subst] at c1 c2 c3 c4' h2 ⊢
+  have hc1 : X'.S.d ≤ s0.stack.length := by omega
+  have hc2 : (s0.stack.length : Int) - X'.S.d ≤ X'.S.slack := by omega
+  have hc3 : X'.sc + (effRun s0 s0.stack (List.map (fun e => (e.fst, List.map (Term.subst (tagVal ρ)) e.snd))
+      X.E) s0 [] 0).2.2 ≤ s0.gasAvailable := by omega
+  simp only [hc1, hc2, hc3, c4', and_self, ↓reduceIte] at h2
   refine ⟨_, h2, ?_, by simp only; omega⟩
   simp only
   have e1 := conc_subst (tagVal ρ) ⟨s0, s0.stack, (effRun s0 s0.stack (X.subst (tagVal ρ)).E s0 [] 0).2.1, fun _ => 0⟩ X'.S
   have e2 := conc_subst (tagVal ρ) ⟨s0, s0.stack, (effRun s0 s0.stack (X.subst (tagVal ρ)).E s0 [] 0).2.1, fun _ => 0⟩ X.S
   simp only [SState.subst, XSState.subst] at e1 e2
   rw [e1, e2, conc_eq_of_norm hd c1 hts]
+
+theorem assemble_id (ρ : Nat → List UInt8) :
+    ∀ (b : XBlock), (∀ x ∈ b, x.isTag = false) → assemble ρ b = b
+  | [], _ => rfl
+  | x :: b, h => by
+    simp only [assemble, List.map_cons] at *
+    have hx := h x (by simp)
+    have := assemble_id ρ b (fun y hy => h y (by simp [hy]))
+    simp only [assemble] at this
+    rw [this]
+    cases x <;> simp_all [XInstr.assemble, XInstr.isTag]
+
+/-- **Stage 8 checker soundness.** If `xcheck` accepts `b'` for `b`, then from any frame on
+    which `b` runs, `b'` runs to the same frame except `pc` and with at least as much gas. -/
+theorem xcheck_sound {f : Fork} {b b' : XBlock} {s0 s1 : State} (hc : xcheck f b b' = true)
+    (hnt : ∀ x ∈ b, x.isTag = false) (hnt' : ∀ x ∈ b', x.isTag = false)
+    (hl : s0.stack.length ≤ 1024) (h : xrun f b s0 = some s1) :
+    ∃ s2, xrun f b' s0 = some s2 ∧
+      s2 = { s1 with gasAvailable := s2.gasAvailable, pc := s2.pc } ∧
+      s1.gasAvailable ≤ s2.gasAvailable := by
+  let ρ0 : Nat → List UInt8 := fun _ => [0]
+  have hρ : ∀ k, 1 ≤ (ρ0 k).length ∧ (ρ0 k).length ≤ 32 := fun _ => by simp [ρ0]
+  rw [← assemble_id ρ0 b hnt] at h
+  have := xcheck_sound_asm ρ0 hρ hc hl h
+  rwa [assemble_id ρ0 b' hnt'] at this
+
+/-- **End-to-end guarantee for effect blocks.** With the accepted candidate `b'` in the
+    code, the specification steps to the frame the original `b` would reach, except `pc`,
+    with at least as much gas left. -/
+theorem xcheck_steps {b b' : XBlock} {s s1 : State} (hc : xcheck s.fork b b' = true)
+    (hnt : ∀ x ∈ b, x.isTag = false) (hnt' : ∀ x ∈ b', x.isTag = false)
+    (hready : Ready s) (hcode : CodeAt s.executionEnv.code s.pc.toNat (xencode b'))
+    (hpc : s.pc.toNat + (xencode b').length < UInt256.size) (hl : s.stack.length ≤ 1024)
+    (h : xrun s.fork b s = some s1) :
+    ∃ s2, Steps s s2 ∧ s2 = { s1 with gasAvailable := s2.gasAvailable, pc := s2.pc } ∧
+      s1.gasAvailable ≤ s2.gasAvailable := by
+  obtain ⟨s2, h2, heq, hg⟩ := xcheck_sound hc hnt hnt' hl h
+  exact ⟨s2, xrun_sound b' s s2 hready hcode hpc h2, heq, hg⟩
 
 end EvmOpt

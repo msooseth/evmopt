@@ -245,11 +245,25 @@ def maxTermSize (b : XBlock) : Nat := Id.run do
 
 def termSizeLimit : Nat := 4096
 
-def optimizeX (f : Fork) (b : XBlock) : XBlock :=
-  if maxTermSize b > termSizeLimit then b else
+def optimizeCore (f : Fork) (b : XBlock) : XBlock :=
   let b1 := xtry f b (segOpt f b)
   let b2 := tryOpt f (xgreedy f b1) b1
   windowStage f (searchStage f b b2)
+
+/-- Pieces ending at each gas-dependent effect (SSTORE). -/
+def splitGasDep (b : XBlock) : List XBlock :=
+  let r := b.foldl (fun (acc : List XBlock × XBlock) x => match x with
+    | .mem m => if m.gasDep then (acc.1 ++ [acc.2 ++ [x]], []) else (acc.1, acc.2 ++ [x])
+    | _ => (acc.1, acc.2 ++ [x])) ([], [])
+  if r.2.isEmpty then r.1 else r.1 ++ [r.2]
+
+/-- The schedulers emit an effect only when something needs it, so a store comes after all
+    the stack work and the candidate fails `gasOk`; the pieces between stores are first
+    optimised on their own. -/
+def optimizeX (f : Fork) (b : XBlock) : XBlock :=
+  if maxTermSize b > termSizeLimit then b else
+  let ps := splitGasDep b
+  optimizeCore f (if ps.length > 1 then xtry f b (ps.flatMap (optimizeCore f)) else b)
 
 theorem searchStage_good {f : Fork} {ρ : Nat → List UInt8} {s0 s1 : State} {b b2 : XBlock}
     (hρ : TagsFit ρ) (hl : s0.stack.length ≤ 1024) (hg : Good f ρ s0 s1 b2) :
@@ -271,6 +285,14 @@ theorem windowStage_good {f : Fork} {ρ : Nat → List UInt8} {s0 s1 : State} {b
   · exact xtry_good hρ hl h4 _
   · exact h4
 
+theorem optimizeCore_good {f : Fork} {ρ : Nat → List UInt8} {b : XBlock} {s0 s1 : State}
+    (hρ : TagsFit ρ) (hl : s0.stack.length ≤ 1024) (hg : Good f ρ s0 s1 b) :
+    Good f ρ s0 s1 (optimizeCore f b) := by
+  unfold optimizeCore
+  have h1 := xtry_good hρ hl hg (segOpt f b)
+  have h2 := tryOpt_good hρ hl h1 (xgreedy f (xtry f b (segOpt f b)))
+  exact windowStage_good hρ hl (searchStage_good hρ hl h2)
+
 /-- **Optimiser soundness.** For every tag assignment, if the assembled original runs from
     `s0` to `s1`, the assembled optimised block reaches `s1` except pc, with no less gas. -/
 theorem optimizeX_sound {f : Fork} {ρ : Nat → List UInt8} {b : XBlock} {s0 s1 : State}
@@ -279,9 +301,17 @@ theorem optimizeX_sound {f : Fork} {ρ : Nat → List UInt8} {b : XBlock} {s0 s1
   unfold optimizeX
   split
   · exact good_refl h
-  have h1 := xtry_good hρ hl (good_refl h) (segOpt f b)
-  have h2 := tryOpt_good hρ hl h1 (xgreedy f (xtry f b (segOpt f b)))
-  exact windowStage_good hρ hl (searchStage_good hρ hl h2)
+  have h0 : Good f ρ s0 s1 (let ps := splitGasDep b
+      if ps.length > 1 then xtry f b (ps.flatMap (optimizeCore f)) else b) := by
+    dsimp only; split
+    · exact xtry_good hρ hl (good_refl h) _
+    · exact good_refl h
+  dsimp only at h0 ⊢
+  generalize (if (splitGasDep b).length > 1 then
+    xtry f b ((splitGasDep b).flatMap (optimizeCore f)) else b) = b0 at h0 ⊢
+  exact optimizeCore_good hρ hl h0
+
+
 
 /-- Why `xcheck` rejects, for reports. -/
 def xcheckReason (f : Fork) (b b' : XBlock) : String :=

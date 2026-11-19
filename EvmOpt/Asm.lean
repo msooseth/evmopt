@@ -54,10 +54,10 @@ def opName? (s : String) : Option Instr :=
     | some o => some (.op o)
     | none => (envNames.lookup s).map .env
 
-/-- Effect ops handled in blocks (TSTORE stays a barrier: not handled symbolically). -/
 def memNames : List (String × MemOp) :=
   [("MLOAD", .MLOAD), ("MSTORE", .MSTORE), ("MSTORE8", .MSTORE8), ("SLOAD", .SLOAD),
-   ("TLOAD", .TLOAD), ("KECCAK256", .KECCAK256), ("SHA3", .KECCAK256)]
+   ("SSTORE", .SSTORE), ("TLOAD", .TLOAD), ("TSTORE", .TSTORE), ("KECCAK256", .KECCAK256),
+   ("SHA3", .KECCAK256)]
 
 def xopName? (s : String) : Option XInstr :=
   match opName? s with

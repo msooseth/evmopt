@@ -154,3 +154,14 @@ def topt (s : String) (f : Fork := .Cancun) : String :=
 def dupAdd (n : Nat) : String := "CALLER" ++ String.join (List.replicate n " DUP1 ADD")
 #guard maxTermSize (xblk (dupAdd 24)) > termSizeLimit
 #guard xopt (dupAdd 24) = "CALLER" ++ String.join (List.replicate 24 " DUP1 ADD")
+
+-- SSTORE/TSTORE are effects, not barriers
+#guard xopt "PUSH1 0x01 PUSH1 0x02 ADD PUSH0 SSTORE DUP1 POP" = "PUSH1 0x03 PUSH0 SSTORE"
+#guard xopt "CALLER DUP1 PUSH0 TSTORE POP" = "CALLER PUSH0 TSTORE"
+#guard !xcheck .Cancun (xblk "PUSH1 0x01 PUSH0 SSTORE PUSH1 0x02 PUSH0 SSTORE")
+  (xblk "PUSH1 0x02 PUSH0 SSTORE PUSH1 0x01 PUSH0 SSTORE")
+-- the SSTORE sentry sees the gas left: no stack work may move in front of an SSTORE
+#guard !xcheck .Cancun (xblk "PUSH1 0x01 PUSH0 SSTORE PUSH1 0x02 PUSH1 0x03 ADD")
+  (xblk "PUSH1 0x05 PUSH1 0x01 PUSH0 SSTORE")
+#guard xcheck .Cancun (xblk "PUSH1 0x02 PUSH1 0x03 ADD PUSH1 0x01 PUSH0 SSTORE")
+  (xblk "PUSH1 0x05 PUSH1 0x01 PUSH0 SSTORE")

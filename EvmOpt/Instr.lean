@@ -141,12 +141,14 @@ end EnvOp
 
 /-- What a block can observe of the frame besides its stack. -/
 def EnvEq (σ σ' : State) : Prop :=
-  σ.executionEnv = σ'.executionEnv ∧ σ.accountMap = σ'.accountMap ∧ σ.returnData = σ'.returnData
+  σ.executionEnv = σ'.executionEnv ∧
+    (σ.accountMap σ.executionEnv.address).balance = (σ'.accountMap σ'.executionEnv.address).balance ∧
+    σ.returnData = σ'.returnData
 
 theorem EnvOp.eval_congr {σ σ' : State} (h : EnvEq σ σ') (e : EnvOp) (l : List UInt256) :
     e.eval σ l = e.eval σ' l := by
   obtain ⟨h1, h2, h3⟩ := h
-  cases e <;> rcases l with _ | ⟨a, l⟩ <;> simp [eval, h1, h2, h3]
+  cases e <;> rcases l with _ | ⟨a, l⟩ <;> simp only [eval, h1, h3] <;> (rw [h1] at h2; exact h2)
 
 /-- A straight-line stack instruction. `push bs` is `PUSH{bs.length}` with immediate `bs`
     (big-endian); `push []` is `PUSH0`. -/

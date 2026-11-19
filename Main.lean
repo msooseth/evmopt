@@ -53,7 +53,7 @@ def verifyPair (f : Fork) (a b : String) : IO UInt32 := do
       | none => IO.println "  (no concrete counterexample found)"
     return 1
   | _, _ =>
-    IO.eprintln "unsupported instruction (only straight-line code: no jumps, calls, SSTORE, …)"
+    IO.eprintln "unsupported instruction (only straight-line code: no jumps, calls, logs, …)"
     return 2
 
 def loadJson (path : String) : IO Lean.Json := do

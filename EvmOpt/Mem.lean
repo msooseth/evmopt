@@ -9,17 +9,17 @@ namespace EvmOpt
 open EvmSemantics EvmSemantics.EVM
 
 inductive MemOp
-  | MLOAD | MSTORE | MSTORE8 | SLOAD | TLOAD | TSTORE | KECCAK256
+  | MLOAD | MSTORE | MSTORE8 | SLOAD | SSTORE | TLOAD | TSTORE | KECCAK256
   deriving DecidableEq, Repr, Inhabited, Ord, Hashable
 
 namespace MemOp
 
 def toOp : MemOp → Operation
   | MLOAD => .MLOAD | MSTORE => .MSTORE | MSTORE8 => .MSTORE8 | SLOAD => .SLOAD
-  | TLOAD => .TLOAD | TSTORE => .TSTORE | KECCAK256 => .KECCAK256
+  | SSTORE => .SSTORE | TLOAD => .TLOAD | TSTORE => .TSTORE | KECCAK256 => .KECCAK256
 
 def byte : MemOp → UInt8
-  | MLOAD => 0x51 | MSTORE => 0x52 | MSTORE8 => 0x53 | SLOAD => 0x54
+  | MLOAD => 0x51 | MSTORE => 0x52 | MSTORE8 => 0x53 | SLOAD => 0x54 | SSTORE => 0x55
   | TLOAD => 0x5c | TSTORE => 0x5d | KECCAK256 => 0x20
 
 /-- Effect on the frame, minus `pc`; `none` on underflow, overflow, out of gas or a
@@ -57,6 +57,25 @@ def exec (m : MemOp) (s : State) : Option State :=
         stack := ((s.accountMap s.executionEnv.address).storage key) :: rest
         gasAvailable := s.gasAvailable - Gas.sloadTotal s key
         substate := s.substate.addAccessedStorageKey (s.executionEnv.address, key) }
+    else none
+  | SSTORE, key :: v :: rest =>
+    if s.executionEnv.permitStateMutation = true ∧
+        Gas.sstoreSentry s.fork (s.gasAvailable - Gas.baseCost s.fork .SSTORE) = false ∧
+        Gas.sstoreTotal s key v ≤ s.gasAvailable ∧ rest.length ≤ 1024 then
+      some { s with
+        stack := rest
+        gasAvailable := s.gasAvailable - Gas.sstoreTotal s key v
+        accountMap := s.accountMap.set s.executionEnv.address
+          { s.accountMap s.executionEnv.address with
+              storage := (s.accountMap s.executionEnv.address).storage.set key v }
+        substate :=
+          { s.substate.addAccessedStorageKey (s.executionEnv.address, key) with
+              refundBalance :=
+                let δ := Gas.sstoreRefund s.fork
+                           (s.substate.originalStorage s.executionEnv.address key)
+                           ((s.accountMap s.executionEnv.address).storage key) v
+                let rb : Int := (s.substate.refundBalance.toNat : Int) + δ
+                UInt256.ofNat (if rb < 0 then 0 else rb.toNat) } }
     else none
   | TLOAD, key :: rest =>
     if Gas.baseCost s.fork .TLOAD ≤ s.gasAvailable ∧ rest.length + 1 ≤ 1024 then
@@ -210,6 +229,14 @@ theorem xstep {s s' : State} {x : XInstr} (hr : Ready s)
       memcase
       exact Step.running hr.running hr.notPrecompile (StepRunning.sload (s := s) (key := key)
         (rest := rest) (h_op := hop) (h_stack := hs) (h_gas := hcond.1)
+        (h_cap := by simp [hs, Operation.pushArity, Operation.popArity]; omega))
+    · rcases hs : s.stack with _ | ⟨key, _ | ⟨v, rest⟩⟩
+      · simp [MemOp.exec, hs] at hx
+      · simp [MemOp.exec, hs] at hx
+      memcase
+      exact Step.running hr.running hr.notPrecompile (StepRunning.sstore (s := s) (key := key)
+        (value := v) (rest := rest) (h_op := hop) (h_perm := hcond.1) (h_stack := hs)
+        (h_sentry := hcond.2.1) (h_gas := hcond.2.2.1)
         (h_cap := by simp [hs, Operation.pushArity, Operation.popArity]; omega))
     · rcases hs : s.stack with _ | ⟨key, rest⟩
       · simp [MemOp.exec, hs] at hx

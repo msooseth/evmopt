@@ -172,14 +172,22 @@ rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
   TSTORE KECCAK256; `xrun` over the full frame `State`, each op updating exactly the fields
   of its `StepRunning` rule incl. dynamic gas (memory expansion, cold SLOAD surcharge, KECCAK
   words) and pc; `xstep`/`xrun_sound`: `xrun b s = some s'` ⇒ `Steps s s'`.
-- [todo] SSTORE (net-metered gas, refunds, sentry): barrier for now.
+- [done] SSTORE and TSTORE as ordered effects (`MemOp.exec` = `StepRunning.sstore`: net-metered
+  gas, cold surcharge, refund counter, EIP-2200 sentry, static-context check). The sentry
+  depends on the gas left, so `XSState.G` records the static gas spent before each effect,
+  `XFinal` replays every guard (`effGuard`) and `xcheck` requires no more static gas before
+  any SSTORE (`gasOk`). `EnvEq` now asks only for the balance at the executing address
+  (SELFBALANCE), not the whole `accountMap`. Frontend: no longer barriers; the pieces between
+  SSTOREs are optimised on their own first (the schedulers emit a store only when something
+  needs it, i.e. after all stack work, which `gasOk` rejects). Corpus (30 contracts): gas
+  saved 23389 -> 23909, wall 189 s -> 218 s.
 - [done] Effect-preserving milestone (`MemLift.lean`): symbolic state = stack terms + ordered
   effect list (op, argument terms) + static gas; load/KECCAK results are `Term.eff i`.
   `effRun` replays the effects; each op factored into gas-free `apply` + `costAt`, so
   `xsrun_xrun` (concrete run = symbolic prediction, exact failure conditions) needs no gas
   formula: equal effect lists give equal effect gas. `xcheck` (same normalised effects,
   stack result, depth/slack, ≤ static gas); `xcheck_sound`, `xcheck_steps` (end-to-end on
-  `Steps`). TSTORE excluded symbolically (changes `accountMap`).
+  `Steps`).
 - [done] Candidate generation for effect blocks (`XOpt.lean`): per-segment `optimizeBlock`
   and `xgreedy` (effects emitted in order, CSE across them), both validated by `xcheck`;
   `optimizeX_sound`. Frontend no longer cuts blocks at MLOAD MSTORE MSTORE8 SLOAD TLOAD

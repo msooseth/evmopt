@@ -21,11 +21,6 @@ Markers: `[todo]`, `[wip]`, `[done]`.
 - **Guarantee (per block `B` rewritten to `B'`):** from any state with ≤ 1024 stack items
   where `B` runs to its end without an exception, `B'` also runs to its end and reaches
   the same state, except `pc`, code, and more-or-equal remaining gas.
-- **Storage access list up to membership:** effect-changing rewrites drop SLOADs whose slot is
-  already warm, so the final `substate.accessedStorageKeys` may lack duplicates the original
-  run would add. The guarantee for effect blocks is the frame equality above except that
-  list, which must have the same members (evm-semantics reads it only via
-  `isWarmStorageKey`). Memory and KECCAK rewrites alone keep exact equality.
 - **Not preserved:** behaviour from states where `B` throws (underflow, OOG, stack
   overflow). solc code has statically known stack heights so underflow is unreachable;
   OOG differing is inherent to using less gas. Same stance as gasol.
@@ -203,7 +198,10 @@ rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
   confirm or refute `gasol-bugs.md` 16-19.
 - [todo] Effect-changing rewrites (next milestone): dynamic gas comparison (memory expansion
   telescopes to the final high-water mark; SLOAD cold surcharge depends on the key set) and
-  final-state equality up to the access list's membership.
+  final-state equality up to the access list's membership (dropping an SLOAD of a warm slot
+  leaves out a duplicate in `accessedStorageKeys`; evm-semantics reads it only via
+  `isWarmStorageKey`). A first attempt (`MemFacts.lean`, `MemReduce.lean`: forward pass
+  dropping loads whose result is known, proof unfinished) is in commit 30095b8, removed since.
 - [todo] Normaliser/checker rules, each proven: load-after-store forwarding with
   provably equal / provably disjoint addresses (constant offsets with 32-byte ranges for
   memory; MSTORE8 single byte), dead-store elimination, `store(k, load(k))` removal, KECCAK

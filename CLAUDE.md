@@ -16,7 +16,8 @@ reference clones only; none of the clones are tracked in this repo.
 - `lake exe evmopt optimize <blocks.txt>` optimises gasol-format blocks (one per line);
   `lake exe evmopt verify "<original>" "<candidate>"` validates a claimed rewrite.
 - Trusted core: `Sound` (`run_sound`), `Lift` (`srun_run`), `Norm` (`norm_eval`), `Check`
-  (`check_sound`, `optimizeWith_steps`), `Peephole` (`pass_sound`). Everything else
+  (`check_sound`), `Peephole` (`pass_sound`), `Mem` (`xrun_sound`), `MemTags`
+  (`xcheck_sound_asm`), `XOpt` (`optimizeX_sound`, headline `optimizeX_steps`). Everything else
   (`Rules`, `Asm`, `Main`) is untrusted and only proposes candidates.
 - No `sorry`, no new axioms: trusted theorems must print only
   `[propext, Classical.choice, Quot.sound]` under `#print axioms`.

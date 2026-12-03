@@ -58,33 +58,4 @@ theorem check_sound {f : Fork} {σ : State} {b b' : Block} {stk r : List UInt256
     rw [List.drop_drop]; congr 2; omega
   rw [hdrop, ← hv, ← List.append_assoc, ← List.map_append, map_eval_of_norm (ρ := ⟨σ, stk, [], fun _ => 0⟩) hts]
 
-/-- Keep the candidate only if the checker accepts it. -/
-def optimizeWith (f : Fork) (rw : Block → Block) (b : Block) : Block :=
-  let b' := rw b
-  if check f b b' then b' else b
-
-theorem optimizeWith_sound {f : Fork} {σ : State} {rw : Block → Block} {b : Block} {stk r : List UInt256}
-    (hl : stk.length ≤ 1024) (hr : run f σ b stk = some r) :
-    run f σ (optimizeWith f rw b) stk = some r ∧ cost f (optimizeWith f rw b) ≤ cost f b := by
-  unfold optimizeWith
-  dsimp only
-  split
-  · next h => exact check_sound h hl hr
-  · exact ⟨hr, Nat.le_refl _⟩
-
-/-- **End-to-end guarantee.** If the original block `b` would run to completion on `s`
-    (stack fits, enough gas for `b`), then with the optimised block in the code the
-    specification reaches the same stack, with pc past the new block and at least as much
-    gas left as `b` would leave. -/
-theorem optimizeWith_steps {rw : Block → Block} {b : Block} {s : State} {r : List UInt256}
-    (hready : Ready s)
-    (hcode : CodeAt s.executionEnv.code s.pc.toNat (encode (optimizeWith s.fork rw b)))
-    (hpc : s.pc.toNat + (encode (optimizeWith s.fork rw b)).length < UInt256.size)
-    (hgas : cost s.fork b ≤ s.gasAvailable) (hl : s.stack.length ≤ 1024)
-    (hrun : run s.fork s b s.stack = some r) :
-    Steps s (blockPost s (optimizeWith s.fork rw b) r) ∧
-      s.gasAvailable - cost s.fork b ≤ (blockPost s (optimizeWith s.fork rw b) r).gasAvailable := by
-  obtain ⟨hrun', hcost⟩ := optimizeWith_sound (rw := rw) hl hrun
-  exact ⟨run_sound _ s r hready hcode hpc (by omega) hrun', by simp only [blockPost]; omega⟩
-
 end EvmOpt

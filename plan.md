@@ -52,8 +52,8 @@ Lake project `EvmOpt` requiring `evm-semantics` (local path).
   `d' ≤ d`, slack condition, `cost B' ≤ cost B`.
 - [done] `check_sound`: `check = true` ∧ `run B stk = some r` ⇒ `run B' stk = some r`;
   composed with `run_sound` this is the guarantee above.
-- [done] `optimizeWith_steps` (end-to-end on `Steps`); `Checks.lean` pins axioms.
-- [done] `optimizeWith f rw B := if check f B (rewrite B) then rewrite B else B`.
+- [done] `optimizeWith`/`optimizeWith_steps` (stack-only end-to-end on `Steps`); removed once
+  unused, superseded by `optimizeX_steps` (Stage 8). `Checks.lean` pins axioms.
 
 ### 4. Normaliser rules (each proven eval-preserving) [wip]
 gasol's SFS rules (`sfs_generator/gasol_optimization.py`), `X` = any term:
@@ -190,7 +190,7 @@ rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
   `Steps`).
 - [done] Candidate generation for effect blocks (`XOpt.lean`): per-segment `optimizeBlock`
   and `xgreedy` (effects emitted in order, CSE across them), both validated by `xcheck`;
-  `optimizeX_sound`. Frontend no longer cuts blocks at MLOAD MSTORE MSTORE8 SLOAD TLOAD
+  `optimizeX_sound`, and `optimizeX_steps` (end-to-end on `Steps`, the headline). Frontend no longer cuts blocks at MLOAD MSTORE MSTORE8 SLOAD TLOAD
   KECCAK256 (TSTORE still a barrier). Corpus (30 contracts): stack-op gas saved 7333 ->
   10462 (-3.6%), 32 s wall on 16 cores.
 - [todo] gasolcmp on effect blocks: `xcheck` for gasol's effect-preserving rewrites, and a

@@ -9,11 +9,6 @@ import EvmOpt
 /-- info: 'EvmOpt.check_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms EvmOpt.check_sound
 
-/--
-info: 'EvmOpt.optimizeWith_steps' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms EvmOpt.optimizeWith_steps
-
 /-- info: 'EvmOpt.xrun_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms EvmOpt.xrun_sound
 
@@ -25,3 +20,6 @@ info: 'EvmOpt.optimizeWith_steps' depends on axioms: [propext, Classical.choice,
 
 /-- info: 'EvmOpt.optimizeX_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms EvmOpt.optimizeX_sound
+
+/-- info: 'EvmOpt.optimizeX_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms EvmOpt.optimizeX_steps

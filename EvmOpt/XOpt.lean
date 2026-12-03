@@ -312,6 +312,19 @@ theorem optimizeX_sound {f : Fork} {ρ : Nat → List UInt8} {b : XBlock} {s0 s1
   exact optimizeCore_good hρ hl h0
 
 
+/-- **End-to-end guarantee.** With the assembled optimised block in the code at `pc`, the
+    specification steps to the frame the assembled original reaches, except `pc`, with at
+    least as much gas left. -/
+theorem optimizeX_steps {ρ : Nat → List UInt8} {b : XBlock} {s s1 : State} (hρ : TagsFit ρ)
+    (hready : Ready s)
+    (hcode : CodeAt s.executionEnv.code s.pc.toNat (xencode (assemble ρ (optimizeX s.fork b))))
+    (hpc : s.pc.toNat + (xencode (assemble ρ (optimizeX s.fork b))).length < UInt256.size)
+    (hl : s.stack.length ≤ 1024) (h : xrun s.fork (assemble ρ b) s = some s1) :
+    ∃ s2, Steps s s2 ∧ s2 = { s1 with gasAvailable := s2.gasAvailable, pc := s2.pc } ∧
+      s1.gasAvailable ≤ s2.gasAvailable := by
+  obtain ⟨s2, h2, heq, hg⟩ := optimizeX_sound hρ hl h
+  exact ⟨s2, xrun_sound _ s s2 hready hcode hpc h2, heq, hg⟩
+
 
 /-- Why `xcheck` rejects, for reports. -/
 def xcheckReason (f : Fork) (b b' : XBlock) : String :=

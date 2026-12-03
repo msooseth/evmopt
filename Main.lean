@@ -169,7 +169,7 @@ def gasolCmp (f : Fork) (orig opt : String) (verbose : Bool) : IO Unit := do
   IO.println s!"measured: stack-op gas {mGas.1} -> {mGas.2.1} (validated only {mGas.2.2}), \
     stack-op bytes {mSize.1} -> {mSize.2.1} (validated only {mSize.2.2})"
 
-/-- Our peephole optimizer over every block of a solc asm json. -/
+/-- Our optimizer over every block of a solc asm json. -/
 def statsJson (f : Fork) (path : String) : IO Unit := do
   let j ← loadJson path
   let mut before := 0; let mut after := 0; let mut sb := 0; let mut sa := 0; let mut n := 0

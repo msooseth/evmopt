@@ -7,8 +7,6 @@ import EvmOpt.Norm
 import EvmOpt.EffRun
 import EvmOpt.EffLift
 import EvmOpt.EffCheck
-import EvmOpt.Rules
-import EvmOpt.Search
 import EvmOpt.EffSearch
 import EvmOpt.Optimize
 import EvmOpt.Asm

@@ -114,9 +114,9 @@ def Term.effBound : Term → Nat
   | .eff i => i + 1
   | _ => 0
 
-theorem Term.eval_effs_append (σ : State) (stk R X : List UInt256) :
-    ∀ t : Term, t.effBound ≤ R.length → t.eval ⟨σ, stk, R ++ X, fun _ => 0⟩ = t.eval ⟨σ, stk, R,
-        fun _ => 0⟩
+theorem Term.eval_effs_append (σ : State)
+    (stk R X : List UInt256) : ∀ t : Term, t.effBound ≤ R.length → t.eval
+    ⟨σ, stk, R ++ X, fun _ => 0⟩ = t.eval ⟨σ, stk, R, fun _ => 0⟩
   | .var _, _ => rfl
   | .const _, _ => rfl
   | .env0 _, _ => rfl
@@ -207,8 +207,8 @@ theorem wf_sym {n : Nat} {i : Instr} {ts : List Term} (h : WfTs n ts) : WfTs n (
     · exact h t (List.mem_of_mem_drop ht)
 
 theorem conc_effs_append {σ : State} {stk R X : List UInt256} {S : SState}
-    (h : WfTs R.length S.ts) : conc ⟨σ, stk, R ++ X, fun _ => 0⟩ S = conc ⟨σ, stk, R, fun _ =>
-        0⟩ S := by
+    (h : WfTs R.length S.ts) : conc ⟨σ, stk, R ++ X, fun _ => 0⟩ S = conc
+    ⟨σ, stk, R, fun _ => 0⟩ S := by
   simp only [conc]
   congr 1
   apply List.map_congr_left
@@ -222,10 +222,8 @@ theorem MemOp.costAt_congr (m : MemOp) (vals : List UInt256) (t : State) (stk : 
   cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> rfl
 
 theorem MemOp.apply_congr (m : MemOp) (vals : List UInt256) (t : State) (stk : List UInt256)
-    (g : Nat) (p : UInt256) :
-    m.apply vals { t with stack := stk, gasAvailable := g, pc := p } =
-      ((m.apply vals t).1, { (m.apply vals t).2 with stack := stk, gasAvailable := g, pc := p
-          }) := by
+    (g : Nat) (p : UInt256) : m.apply vals { t with stack := stk, gasAvailable := g, pc := p } =
+    ((m.apply vals t).1, { (m.apply vals t).2 with stack := stk, gasAvailable := g, pc := p }) := by
   cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> rfl
 
 theorem MemOp.apply_env (m : MemOp) (vals : List UInt256) (t : State) :
@@ -451,9 +449,8 @@ theorem MemOp.apply_res (m : MemOp) (vals : List UInt256) (t : State)
       MemOp.pushes]
 
 theorem conc_push {σ : State} {stk R : List UInt256} {v : UInt256} {ts : List Term} {d : Nat}
-    {sl : Int} (hw : WfTs R.length ts) :
-    conc ⟨σ, stk, R ++ [v], fun _ => 0⟩ ⟨Term.eff R.length :: ts, d, sl⟩ = v :: conc ⟨σ, stk, R,
-        fun _ => 0⟩ ⟨ts, d, sl⟩ := by
+    {sl : Int} (hw : WfTs R.length ts) : conc ⟨σ, stk, R ++ [v], fun _ => 0⟩
+    ⟨Term.eff R.length :: ts, d, sl⟩ = v :: conc ⟨σ, stk, R, fun _ => 0⟩ ⟨ts, d, sl⟩ := by
   have := conc_effs_append (σ := σ) (stk := stk) (X := [v]) (S := ⟨ts, d, sl⟩) hw
   simp only [conc, List.map_cons, List.cons_append] at this ⊢
   rw [this]

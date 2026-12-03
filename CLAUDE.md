@@ -13,8 +13,7 @@ reference clones only; none of the clones are tracked in this repo.
 ## Layout
 - Trusted (proofs and the definitions they are about): `Instr`, `Decode`, `U256`, `Step`,
   `Term`, `Norm`, `EffRun`, `EffLift`, `EffCheck`, `Optimize`. Untrusted, only proposing
-  candidates: `Rules`, `Search`, `EffSearch`. Frontend and reports: `Asm`, `SolcAsm`, `Diag`,
-  `Main`.
+  candidates: `EffSearch`. Frontend and reports: `Asm`, `SolcAsm`, `Diag`, `Main`.
 - Headline: `EffBlock.optimize_spec` (`Optimize`). It rests on `EffBlock.check_sound_tags`
   (`EffCheck`), `EffBlock.srun_eq_run` (`EffLift`), `EffBlock.run_spec` (`EffRun`) and
   `norm_eval` (`Norm`). `evmopt verify` rests on `EffBlock.check_spec`.

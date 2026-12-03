@@ -119,9 +119,9 @@ theorem sstep_subst (v : Nat → UInt256) (i : Instr) (S : SState) :
   simp only [SState.subst, sym_subst, List.length_map]
 
 theorem EffInstr.sstep_assemble (f : Fork) (ρ : Nat → List UInt8)
-    (hρ : ∀ k, 1 ≤ (ρ k).length ∧ (ρ k).length ≤ 32) (x : EffInstr) (X : EffSState) :
-    EffInstr.sstep f (x.assemble ρ) (X.subst (tagVal ρ)) = (EffInstr.sstep f x X).map (·.subst
-        (tagVal ρ)) := by
+    (hρ : ∀ k, 1 ≤ (ρ k).length ∧ (ρ k).length ≤ 32) (x : EffInstr)
+    (X : EffSState) : EffInstr.sstep f (x.assemble ρ) (X.subst (tagVal ρ)) =
+    (EffInstr.sstep f x X).map (·.subst (tagVal ρ)) := by
   cases x with
   | base i =>
     simp only [EffInstr.assemble, EffInstr.sstep]
@@ -151,10 +151,9 @@ theorem EffInstr.sstep_assemble (f : Fork) (ρ : Nat → List UInt8)
     simp [vars]
 
 theorem EffBlock.srun_assemble (f : Fork) (ρ : Nat → List UInt8)
-    (hρ : ∀ k, 1 ≤ (ρ k).length ∧ (ρ k).length ≤ 32) :
-    ∀ (b : EffBlock) (X : EffSState),
-    EffBlock.srun f (assemble ρ b) (X.subst (tagVal ρ)) = (EffBlock.srun f b X).map (·.subst
-        (tagVal ρ)) := by
+    (hρ : ∀ k, 1 ≤ (ρ k).length ∧ (ρ k).length ≤ 32) : ∀ (b : EffBlock)
+    (X : EffSState), EffBlock.srun f (assemble ρ b) (X.subst (tagVal ρ)) =
+    (EffBlock.srun f b X).map (·.subst (tagVal ρ)) := by
   intro b
   induction b with
   | nil => intro X; rfl

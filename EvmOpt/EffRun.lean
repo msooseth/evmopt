@@ -274,8 +274,8 @@ theorem effect_preserves {f : Fork} {x : EffInstr} {s s1 : State} (h : x.effect 
     split at h <;> (try contradiction) <;> (split at h <;> try contradiction) <;>
       (simp only [Option.some.injEq] at h; subst h; exact ⟨rfl, rfl⟩)
 
-theorem EffBlock.encode_cons (x : EffInstr) (b : EffBlock) : EffBlock.encode (x ::
-    b) = x.bytes ++ EffBlock.encode b := by
+theorem EffBlock.encode_cons (x : EffInstr) (b : EffBlock) : EffBlock.encode
+    (x :: b) = x.bytes ++ EffBlock.encode b := by
   simp [EffBlock.encode]
 
 /-- **Concrete semantics agree with the spec.** If the code at `pc` is `b` and `EffBlock.run` succeeds, the

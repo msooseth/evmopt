@@ -23,10 +23,9 @@ theorem good_refl {f : Fork} {ρ : Nat → List UInt8} {b : EffBlock} {s0 s1 : S
     (h : EffBlock.run f (assemble ρ b) s0 = some s1) : Good f ρ s0 s1 b := ⟨s1, h, rfl, Nat.le_refl
         _⟩
 
-theorem EffBlock.tryCand_good {f : Fork} {ρ : Nat → List UInt8} {s0 s1 : State} {b : EffBlock} (hρ
-    : TagsFit ρ)
-    (hl : s0.stack.length ≤ 1024) (hg : Good f ρ s0 s1 b) (c : EffBlock) :
-    Good f ρ s0 s1 (EffBlock.tryCand f b c) := by
+theorem EffBlock.tryCand_good {f : Fork} {ρ : Nat → List UInt8} {s0 s1 : State} {b : EffBlock}
+    (hρ : TagsFit ρ) (hl : s0.stack.length ≤ 1024) (hg : Good f ρ s0 s1 b)
+    (c : EffBlock) : Good f ρ s0 s1 (EffBlock.tryCand f b c) := by
   obtain ⟨s2, h2, e2, g2⟩ := hg
   unfold EffBlock.tryCand
   split
@@ -63,6 +62,20 @@ def windowOpt (f : Fork) (b : EffBlock) (w : Nat := 8) (step : Nat := 4) : EffBl
     | none => pure ()
     i := i + step
   return cur
+
+/-- Each stack segment between effects optimised on its own, its interface fixed: the
+    cheaper of greedy and (on short segments) search. -/
+def segOpt (f : Fork) (b : EffBlock) : EffBlock :=
+  (segments (toSentinel b)).flatMap fun
+    | .inr m => [.mem m]
+    | .inl seg =>
+      let s := fromSentinel (seg.map .base)
+      let sr := if s.length ≤ 12 then EffBlock.search f s else none
+      let best := match EffBlock.greedy f s, sr with
+        | some x, some y => some (if EffBlock.score f y < EffBlock.score f x then y else x)
+        | x, none => x
+        | none, y => y
+      tryOpt f best s
 
 def searchStage (f : Fork) (b b2 : EffBlock) : EffBlock :=
   if b.any (fun x => x matches .mem _ || x matches .tag _) && b2.length ≤ 24 then
@@ -154,9 +167,8 @@ theorem optimizeCore_good {f : Fork} {ρ : Nat → List UInt8} {b : EffBlock} {s
 /-- **Optimiser soundness.** For every tag assignment, if the assembled original runs from
     `s0` to `s1`, the assembled optimised block reaches `s1` except pc, with no less gas. -/
 theorem EffBlock.optimize_sound {f : Fork} {ρ : Nat → List UInt8} {b : EffBlock} {s0 s1 : State}
-    (hρ : TagsFit ρ) (hl : s0.stack.length ≤ 1024) (h : EffBlock.run f (assemble ρ b) s0 = some
-        s1) :
-    Good f ρ s0 s1 (EffBlock.optimize f b) := by
+    (hρ : TagsFit ρ) (hl : s0.stack.length ≤ 1024)
+    (h : EffBlock.run f (assemble ρ b) s0 = some s1) : Good f ρ s0 s1 (EffBlock.optimize f b) := by
   unfold EffBlock.optimize
   split
   · exact good_refl h

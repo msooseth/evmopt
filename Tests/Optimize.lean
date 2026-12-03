@@ -7,7 +7,7 @@ def blk (s : String) : StackBlock :=
   (parseBlock s).filterMap fun | .ins (.base i) => some i | _ => none
 
 def opt (s : String) (f : Fork := .Cancun) : String :=
-  " ".intercalate ((peephole f (blk s)).map Instr.show)
+  " ".intercalate ((EffBlock.optimize f ((blk s).map .base)).map EffInstr.show)
 
 def ok (a b : String) (f : Fork := .Cancun) : Bool := StackBlock.check f (blk a) (blk b)
 
@@ -20,7 +20,7 @@ def ok (a b : String) (f : Fork := .Cancun) : Bool := StackBlock.check f (blk a)
 #guard opt "PUSH1 0x05 PUSH1 0x03 ADD" = "PUSH1 0x08"
 #guard opt "PUSH1 0x03 PUSH1 0x05 SUB" = "PUSH1 0x02"
 -- folding to a PUSH32 would grow the code: kept
-#guard opt "PUSH1 0x01 PUSH1 0x00 SUB" = "PUSH1 0x01 PUSH0 SUB"
+#guard opt "PUSH1 0x01 PUSH1 0x00 SUB" = "PUSH0 NOT"
 #guard opt "PUSH1 0x07 PUSH1 0x05 PUSH1 0x03 ADDMOD" = "PUSH1 0x01"
 #guard opt "PUSH1 0x00 ISZERO" = "PUSH1 0x01"
 #guard opt "PUSH0 ADD" = ""
@@ -76,32 +76,29 @@ def ok (a b : String) (f : Fork := .Cancun) : Bool := StackBlock.check f (blk a)
 #guard opt "PUSH1 0x03 PUSH32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff DIV"
   = "PUSH32 0x" ++ String.join (List.replicate 32 "55")
 
-def sopt (s : String) (f : Fork := .Cancun) : String :=
-  " ".intercalate ((StackBlock.optimize f (blk s)).map Instr.show)
-
 -- search (validated by check) finds gasol's optimum and removes dead computation
-#guard sopt "SWAP1 SWAP4 DUP5 SWAP2 SWAP1" = "DUP2 SWAP5"
-#guard sopt "DUP3 DUP3 ADD SWAP2 POP SWAP1 POP" = "SWAP1 POP"
-#guard sopt "SWAP2 SWAP1 SWAP2 SWAP1" = "SWAP1 SWAP2"
-#guard sopt "PUSH1 0x01 DUP2 ADD SWAP1 POP" = "PUSH1 0x01 ADD"
-#guard sopt "DUP1 DUP3 XOR DUP3 XOR" = "DUP1"
+#guard opt "SWAP1 SWAP4 DUP5 SWAP2 SWAP1" = "DUP2 SWAP5"
+#guard opt "DUP3 DUP3 ADD SWAP2 POP SWAP1 POP" = "SWAP1 POP"
+#guard opt "SWAP2 SWAP1 SWAP2 SWAP1" = "SWAP1 SWAP2"
+#guard opt "PUSH1 0x01 DUP2 ADD SWAP1 POP" = "PUSH1 0x01 ADD"
+#guard opt "DUP1 DUP3 XOR DUP3 XOR" = "DUP1"
 
 -- env reads (gasol interesting_examples/caller_redundant_check.txt)
-#guard sopt "CALLER PUSH20 0xffffffffffffffffffffffffffffffffffffffff AND PUSH1 0x00" = "CALLER PUSH0"
+#guard opt "CALLER PUSH20 0xffffffffffffffffffffffffffffffffffffffff AND PUSH1 0x00" = "CALLER PUSH0"
 #guard ok "CALLER PUSH20 0xffffffffffffffffffffffffffffffffffffffff AND" "CALLER"
 #guard !ok "CALLVALUE PUSH20 0xffffffffffffffffffffffffffffffffffffffff AND" "CALLVALUE"
-#guard sopt "CALLER CALLER EQ" = "PUSH1 0x01"
-#guard sopt "PUSH0 CALLDATALOAD DUP1 POP" = "PUSH0 CALLDATALOAD"
+#guard opt "CALLER CALLER EQ" = "PUSH1 0x01"
+#guard opt "PUSH0 CALLDATALOAD DUP1 POP" = "PUSH0 CALLDATALOAD"
 
 -- DUP of a known zero becomes PUSH0 (gasol corpus pattern)
-#guard sopt "PUSH0 DUP1 PUSH1 0x40 DUP4 DUP6 SUB SLT ISZERO" = "PUSH0 PUSH0 PUSH1 0x40 DUP4 DUP6 SUB SLT ISZERO"
-#guard sopt "PUSH0 DUP1 PUSH0 DUP1 PUSH1 0x80 DUP6 DUP8 SUB SLT ISZERO" = "PUSH0 PUSH0 PUSH0 PUSH0 PUSH1 0x80 DUP6 DUP8 SUB SLT ISZERO"
-#guard sopt "PUSH1 0x00 DUP1" (f := .Berlin) = "PUSH1 0x00 DUP1"
+#guard opt "PUSH0 DUP1 PUSH1 0x40 DUP4 DUP6 SUB SLT ISZERO" = "PUSH0 PUSH0 PUSH1 0x40 DUP4 DUP6 SUB SLT ISZERO"
+#guard opt "PUSH0 DUP1 PUSH0 DUP1 PUSH1 0x80 DUP6 DUP8 SUB SLT ISZERO" = "PUSH0 PUSH0 PUSH0 PUSH0 PUSH1 0x80 DUP6 DUP8 SUB SLT ISZERO"
+#guard opt "PUSH1 0x00 DUP1" (f := .Berlin) = "PUSH1 0x00 DUP1"
 -- greedy scheduler with CSE and solc-style constant recipes (gasol corpus block)
-#guard sopt "DUP2 PUSH1 0x01 PUSH1 0x01 PUSH1 0xa0 SHL SUB AND DUP4 PUSH1 0x01 PUSH1 0x01 PUSH1 0xa0 SHL SUB AND EQ"
+#guard opt "DUP2 PUSH1 0x01 PUSH1 0x01 PUSH1 0xa0 SHL SUB AND DUP4 PUSH1 0x01 PUSH1 0x01 PUSH1 0xa0 SHL SUB AND EQ"
   = "PUSH1 0x01 DUP1 PUSH1 0xa0 SHL SUB DUP1 DUP5 AND SWAP1 DUP4 AND EQ"
 -- the mask stays a short recipe (folding to PUSH20 would add 13 bytes); DUP1 saves a byte
-#guard sopt "PUSH1 0x01 PUSH1 0x01 PUSH1 0xa0 SHL SUB" = "PUSH1 0x01 DUP1 PUSH1 0xa0 SHL SUB"
+#guard opt "PUSH1 0x01 PUSH1 0x01 PUSH1 0xa0 SHL SUB" = "PUSH1 0x01 DUP1 PUSH1 0xa0 SHL SUB"
 -- gasol type-2 rules
 #guard ok "DUP2 DUP2 XOR ISZERO" "DUP2 DUP2 EQ"
 #guard ok "DUP2 DUP2 SUB ISZERO" "DUP2 DUP2 EQ"
@@ -111,8 +108,8 @@ def sopt (s : String) (f : Fork := .Cancun) : String :=
 #guard !ok "ADD ISZERO ISZERO" "ADD"
 #guard ok "PUSH1 0x01 SWAP1 SHL MUL" "SHL"
 #guard ok "PUSH1 0x01 SWAP1 SHL SWAP1 DIV" "SHR"
-#guard sopt "SUB ISZERO" = "EQ"
-#guard sopt "XOR ISZERO" = "EQ"
+#guard opt "SUB ISZERO" = "EQ"
+#guard opt "XOR ISZERO" = "EQ"
 
 -- effect blocks: stack code around memory/storage ops is optimised, effects keep their order
 def eblk (s : String) : EffBlock :=
@@ -124,7 +121,7 @@ def eopt (s : String) (f : Fork := .Cancun) : String :=
 #guard eopt "CALLER PUSH1 0x00 MSTORE PUSH1 0x20 PUSH1 0x00 KECCAK256 SLOAD DUP1 PUSH1 0x01 ADD SWAP1 POP"
   = "CALLER PUSH0 MSTORE PUSH1 0x20 PUSH0 KECCAK256 SLOAD PUSH1 0x01 ADD"
 #guard eopt "PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE SWAP1 DUP2 SWAP1 PUSH1 0x20 DUP3 ADD SWAP1"
-  = "PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE DUP1 PUSH1 0x20 ADD DUP2 SWAP3"
+  = "PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE PUSH1 0x20 DUP2 ADD DUP2 SWAP3"
 -- effects may not be dropped or reordered (milestone 1)
 #guard !EffBlock.check .Cancun (eblk "PUSH0 MLOAD POP") (eblk "")
 #guard !EffBlock.check .Cancun (eblk "PUSH0 SLOAD PUSH1 0x01 SLOAD") (eblk

@@ -323,7 +323,7 @@ theorem assemble_id (ρ : Nat → List UInt8) :
     rw [this]
     cases x <;> simp_all [EffInstr.assemble, EffInstr.isTag]
 
-/-- **Stage 8 checker soundness.** If `EffBlock.check` accepts `b'` for `b`, then from any frame on
+/-- **Checker soundness.** If `EffBlock.check` accepts `b'` for `b`, then from any frame on
     which `b` runs, `b'` runs to the same frame except `pc` and with at least as much gas. -/
 theorem EffBlock.check_sound {f : Fork} {b b' : EffBlock} {s0 s1 : State} (hc : EffBlock.check f b
     b' = true)

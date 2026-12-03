@@ -5,29 +5,34 @@ powdr-labs' `evm-semantics/` (local path dependency). `EVMYulLean/` and `powdr/`
 reference clones only; none of the clones are tracked in this repo.
 
 ## Plan tracking
-- `plan.md` is the source of truth for what is being built. Every item carries `[todo]`,
-  `[wip]` or `[done]`; each rewrite rule is its own sub-item.
-- Update the markers in the same commit as the work. Commit each finished stage/sub-item.
+- `plan.md` holds the design decisions and the open work, each item marked `[todo]` or
+  `[wip]`; each rewrite rule is its own item.
+- Delete an item in the same commit as the work that finishes it. Commit each finished item.
 - When the design changes, edit `plan.md` first (Decisions section), then the code.
 
-## Build
-- `lake build` from the repo root (Lean v4.33, Batteries only, no Mathlib). Builds the
-  library, `Checks.lean` (axiom pins), `Tests/` (`#guard` regression tests) and `evmopt`.
-- `lake exe evmopt optimize <blocks.txt>` optimises gasol-format blocks (one per line);
-  `lake exe evmopt verify "<original>" "<candidate>"` validates a claimed rewrite.
-- Trusted core (proofs and the definitions they are about): `Instr`, `Decode`, `U256`, `Step`
-  (`Instr.exec_step`), `Term`, `Norm` (`norm_eval`), `EffRun` (`EffBlock.run_spec`), `EffLift`
-  (`EffBlock.srun_eq_run`), `EffCheck` (`EffBlock.check`, `check_sound_tags`, `check_spec`),
-  `Optimize` (`EffBlock.optimize_sound`, headline `EffBlock.optimize_spec`). `StackBlock.check`
-  is `EffBlock.check` on base instructions. Untrusted, only proposing candidates: `Rules`,
-  `Search`, `EffSearch`; frontend and reports: `Asm`, `SolcAsm`, `Diag`, `Main`.
+## Layout
+- Trusted (proofs and the definitions they are about): `Instr`, `Decode`, `U256`, `Step`,
+  `Term`, `Norm`, `EffRun`, `EffLift`, `EffCheck`, `Optimize`. Untrusted, only proposing
+  candidates: `Rules`, `Search`, `EffSearch`. Frontend and reports: `Asm`, `SolcAsm`, `Diag`,
+  `Main`.
+- Headline: `EffBlock.optimize_spec` (`Optimize`). It rests on `EffBlock.check_sound_tags`
+  (`EffCheck`), `EffBlock.srun_eq_run` (`EffLift`), `EffBlock.run_spec` (`EffRun`) and
+  `norm_eval` (`Norm`). `evmopt verify` rests on `EffBlock.check_spec`.
+- One checker: `EffBlock.check`; `StackBlock.check` is it on base instructions.
 - Naming: stack-only blocks are `StackBlock` (instructions `Instr`), blocks with memory/storage
   effects are `EffBlock` (instructions `EffInstr`); each family's functions live in its type's
-  namespace (`StackBlock.check`, `EffBlock.check`). Theorem suffixes: `_spec` concludes
-  `Steps` in evm-semantics; `_sound` concludes same result, no more gas, at block level
-  (`StackBlock.run`/`EffBlock.run`); `_eq_` names an equality.
+  namespace. Theorem suffixes: `_spec` concludes `Steps` in evm-semantics; `_sound` concludes
+  same result, no more gas, at block level (`EffBlock.run`); `_eq_` names an equality.
+
+## Build and check
+- `lake build` from the repo root (Lean v4.33, Batteries only, no Mathlib) builds the library,
+  `Checks.lean` (axiom pins), `Tests/` (`#guard` regression tests) and `evmopt`.
+- `lake exe evmopt optimize <blocks.txt>` optimises gasol-format blocks (one per line);
+  `lake exe evmopt verify "<original>" "<candidate>"` validates a claimed rewrite.
 - No `sorry`, no new axioms: trusted theorems must print only
   `[propext, Classical.choice, Quot.sound]` under `#print axioms`.
+- Refactors must leave `evmopt stats` output unchanged on the corpus
+  (`gasol-optimizer/examples/jsons-solc`, 30 contracts); benchmarks: `HOWTO-compare.md`.
 
 ## gasol bugs
 gasol is a reference, not ground truth. When a proof attempt or a differential test shows

@@ -1,6 +1,6 @@
 import EvmOpt.Step
 
-/-! Blocks with memory, storage and KECCAK256 (stage 8). The block state is the full frame
+/-! Blocks with memory, storage and KECCAK256. The block state is the full frame
     `State`; each operation updates exactly the fields its `StepRunning` rule updates,
     including the dynamic gas, while `pc` is advanced separately. -/
 
@@ -278,7 +278,7 @@ theorem EffBlock.encode_cons (x : EffInstr) (b : EffBlock) : EffBlock.encode (x 
     b) = x.bytes ++ EffBlock.encode b := by
   simp [EffBlock.encode]
 
-/-- **Stage 8 headline (concrete).** If the code at `pc` is `b` and `EffBlock.run` succeeds, the
+/-- **Concrete semantics agree with the spec.** If the code at `pc` is `b` and `EffBlock.run` succeeds, the
     specification executes `b` to exactly `EffBlock.run`'s final state. -/
 theorem EffBlock.run_spec (b : EffBlock) : ∀ (s s' : State), Ready s →
     CodeAt s.executionEnv.code s.pc.toNat (EffBlock.encode b) →

@@ -11,10 +11,9 @@ def EffBlock.checkReason (f : Fork) (b b' : EffBlock) : String :=
   | none, _ => "original contains an unsupported instruction"
   | _, none => "candidate contains an unsupported instruction"
   | some X, some X' =>
-    if !effMatch (normE X.E) (normE X'.E) X.G X'.G then
-      if normE X.E == normE X'.E then "candidate spends more gas before an SSTORE"
-      else if X.E.map (·.1) == X'.E.map (·.1) then
-        "memory/storage operations get different arguments (only stores to disjoint constant ranges may swap)"
+    if normE X.E != normE X'.E then
+      if X.E.map (·.1) == X'.E.map (·.1) then
+        "memory/storage operations get different arguments (e.g. reordered stores; not supported yet)"
       else "candidate drops, adds or reorders memory/storage operations (not supported yet)"
     else if X'.S.d > X.S.d then "candidate reads deeper into the stack than the original"
     else if X.S.slack + ((X.S.d : Int) - X'.S.d) > X'.S.slack then

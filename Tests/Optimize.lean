@@ -127,19 +127,6 @@ def eopt (s : String) (f : Fork := .Cancun) : String :=
 #guard !EffBlock.check .Cancun (eblk "PUSH0 SLOAD PUSH1 0x01 SLOAD") (eblk
     "PUSH1 0x01 SLOAD PUSH0 SLOAD SWAP1")
 #guard EffBlock.check .Cancun (eblk "PUSH0 MLOAD DUP1 ADD") (eblk "PUSH0 MLOAD DUP1 ADD")
--- adjacent MSTOREs to disjoint constant 32-byte ranges commute (Solidity's mapping slot)
-#guard EffBlock.check .Cancun (eblk "CALLER PUSH0 MSTORE PUSH1 0x01 PUSH1 0x20 MSTORE")
-  (eblk "PUSH1 0x01 PUSH1 0x20 MSTORE CALLER PUSH0 MSTORE")
-#guard (EffBlock.counterexample .Cancun (eblk "PUSH1 0x01 PUSH0 MSTORE PUSH0 NOT PUSH1 0x20 MSTORE")
-  (eblk "PUSH0 NOT PUSH1 0x20 MSTORE PUSH1 0x01 PUSH0 MSTORE")).isNone
-#guard !EffBlock.check .Cancun (eblk "PUSH1 0x01 PUSH0 MSTORE PUSH0 NOT PUSH1 0x10 MSTORE")
-  (eblk "PUSH0 NOT PUSH1 0x10 MSTORE PUSH1 0x01 PUSH0 MSTORE")
-#guard (EffBlock.counterexample .Cancun (eblk "PUSH1 0x01 PUSH0 MSTORE PUSH0 NOT PUSH1 0x10 MSTORE")
-  (eblk "PUSH0 NOT PUSH1 0x10 MSTORE PUSH1 0x01 PUSH0 MSTORE")).isSome
-#guard !EffBlock.check .Cancun (eblk "CALLER DUP2 MSTORE PUSH1 0x01 PUSH1 0x20 MSTORE")
-  (eblk "PUSH1 0x01 PUSH1 0x20 MSTORE CALLER DUP2 MSTORE")
-#guard !EffBlock.check .Cancun (eblk "CALLER PUSH0 MSTORE8 PUSH1 0x01 PUSH1 0x20 MSTORE")
-  (eblk "PUSH1 0x01 PUSH1 0x20 MSTORE CALLER PUSH0 MSTORE8")
 -- concrete differential on effect blocks catches overlap-unaware store-to-load forwarding
 #guard (EffBlock.counterexample .Cancun
   (eblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x10 MSTORE PUSH0 MLOAD")

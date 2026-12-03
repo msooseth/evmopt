@@ -126,9 +126,4 @@ def rule (f : Fork) (b : StackBlock) : Option (Nat × StackBlock) :=
 
 def peephole (f : Fork) (b : StackBlock) : StackBlock := passes f rule (2 * b.length + 2) b
 
-theorem peephole_sound (f : Fork) (σ : State) (b : StackBlock) {stk r : List UInt256}
-    (hl : stk.length ≤ 1024) (h : StackBlock.run f σ b stk = some r) :
-    StackBlock.run f σ (peephole f b) stk = some r ∧ StackBlock.cost f (peephole f b) ≤ StackBlock.cost f b :=
-  passes_sound f σ rule _ b hl h
-
 end EvmOpt

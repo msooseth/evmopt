@@ -231,10 +231,6 @@ theorem MemOp.guard_congr (m : MemOp) (t : State) (stk : List UInt256) (g' : Nat
     (g : Nat) : m.guard { t with stack := stk, gasAvailable := g', pc := p } g = m.guard t g := by
   cases m <;> rfl
 
-theorem MemOp.guard_env (m : MemOp) {t t' : State} (h : t.executionEnv = t'.executionEnv)
-    (g : Nat) : m.guard t g = m.guard t' g := by
-  cases m <;> simp [MemOp.guard, State.fork, h]
-
 theorem MemOp.guard_mono (m : MemOp) (t : State) {g g' : Nat} (hg : g ≤ g')
     (h : m.guard t g = true) : m.guard t g' = true := by
   cases m
@@ -249,10 +245,6 @@ theorem MemOp.guard_mono (m : MemOp) (t : State) {g g' : Nat} (hg : g ≤ g')
 theorem MemOp.guard_indep (m : MemOp) (hm : m.gasDep = false) (t : State) (g g' : Nat) :
     m.guard t g = m.guard t g' := by
   cases m <;> simp_all [MemOp.guard, MemOp.gasDep]
-
-theorem MemOp.apply_length (m : MemOp) (vals : List UInt256) (t : State) (h : m.arity ≤ vals.length) :
-    (m.apply vals t).1.length = if m.pushes then 1 else 0 := by
-  cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> simp_all [MemOp.apply, MemOp.arity, MemOp.pushes]
 
 /-- Symbolic state of an effect block: stack terms, effects so far (op and argument terms,
     top first), static gas of the stack instructions, and for each effect the static gas
@@ -309,13 +301,6 @@ theorem effRun_append (σ0 : State) (stk0 : List UInt256) (m : MemOp) (args : Li
       ((m.apply vals r.1).2, r.2.1 ++ [(m.apply vals r.1).1.headD 0], r.2.2 + m.costAt vals r.1)
   | [], t, R, g => rfl
   | (m', a') :: E, t, R, g => by simp only [List.cons_append, effRun]; rw [effRun_append σ0 stk0 m args E]
-
-theorem effRun_length (σ0 : State) (stk0 : List UInt256) :
-    ∀ (E : List (MemOp × List Term)) (t : State) (R : List UInt256) (g : Nat),
-    (effRun σ0 stk0 E t R g).2.1.length = R.length + E.length
-  | [], t, R, g => by simp [effRun]
-  | (m, a) :: E, t, R, g => by
-    simp only [effRun]; rw [effRun_length σ0 stk0 E]; simp; omega
 
 theorem effRun_gas_mono (σ0 : State) (stk0 : List UInt256) :
     ∀ (E : List (MemOp × List Term)) (t : State) (R : List UInt256) (g : Nat),
@@ -409,27 +394,6 @@ theorem EffBlock.srun_mono {f : Fork} : ∀ (b : EffBlock) (X X' : EffSState), E
       exact ⟨by omega, by omega, by omega, (m, (ensure m.arity X.S).ts.take m.arity) :: E2,
         X.sc :: G2, by simp [hE, ensure], by simp [hG]⟩
 
-theorem EffBlock.srun_lengths {f : Fork} : ∀ (b : EffBlock) (X X' : EffSState),
-    X.G.length = X.E.length → EffBlock.srun f b X = some X' → X'.G.length = X'.E.length := by
-  intro b
-  induction b with
-  | nil => intro X X' h1 h; simp [EffBlock.srun] at h; subst h; exact h1
-  | cons x b ih =>
-    intro X X' h0 h
-    simp only [EffBlock.srun, Option.bind_eq_some_iff] at h
-    obtain ⟨X1, h1, h2⟩ := h
-    apply ih X1 X' _ h2
-    cases x with
-    | base i =>
-      simp only [EffInstr.sstep] at h1
-      split at h1 <;> try contradiction
-      simp only [Option.some.injEq] at h1; subst h1; exact h0
-    | tag k => simp only [EffInstr.sstep, Option.some.injEq] at h1; subst h1; exact h0
-    | mem m =>
-      simp only [EffInstr.sstep] at h1
-      split at h1 <;> try contradiction
-      simp only [Option.some.injEq] at h1; subst h1; simp [h0]
-
 /-- The frame the effect block ends in, if the stack fits, the gas suffices and every
     effect's guard holds. -/
 def EffFinal (s0 : State) (X : EffSState) (pc : UInt256) : Option State :=
@@ -489,9 +453,6 @@ theorem Instr.exec_congr {f : Fork} {σ σ' : State} (h : EnvEq σ σ') (i : Ins
 
 theorem EnvEq.trans {a b c : State} (h1 : EnvEq a b) (h2 : EnvEq b c) : EnvEq a c :=
   ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
-
-theorem WfTs.mono {n m : Nat} {ts : List Term} (h : WfTs n ts) (hnm : n ≤ m) : WfTs m ts :=
-  fun t ht => Nat.le_trans (h t ht) hnm
 
 theorem EffBlock.encode_length_cons (x : EffInstr) (b : EffBlock) :
     (EffBlock.encode (x :: b)).length = x.size + (EffBlock.encode b).length := by
@@ -705,19 +666,6 @@ def EffBlock.check (f : Fork) (b b' : EffBlock) : Bool :=
     (X.S.ts.map norm == (X'.S.ts ++ vars X'.S.d (X.S.d - X'.S.d)).map norm)
   | _, _ => false
 
-theorem effRun_normE (σ0 : State) (stk0 : List UInt256) :
-    ∀ (E1 E2 : List (MemOp × List Term)) (t : State) (R : List UInt256) (g : Nat),
-    normE E1 = normE E2 → effRun σ0 stk0 E1 t R g = effRun σ0 stk0 E2 t R g
-  | [], [], _, _, _, _ => rfl
-  | [], _ :: _, _, _, _, h => by simp [normE] at h
-  | _ :: _, [], _, _, _, h => by simp [normE] at h
-  | (m1, a1) :: E1, (m2, a2) :: E2, t, R, g, h => by
-    simp only [normE, List.map_cons, List.cons.injEq, Prod.mk.injEq] at h
-    obtain ⟨⟨rfl, ha⟩, hE⟩ := h
-    have hv : a1.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) = a2.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) := eval_eq_of_norm_eq ha
-    simp only [effRun, hv]
-    exact effRun_normE σ0 stk0 E1 E2 _ _ _ hE
-
 theorem conc_eq_of_norm {ρ : Ctx} {S S' : SState} (hd : S'.d ≤ S.d) (hl : S.d ≤ ρ.stk.length)
     (hts : S.ts.map norm = (S'.ts ++ vars S'.d (S.d - S'.d)).map norm) :
     conc ρ S' = conc ρ S := by
@@ -733,14 +681,5 @@ theorem EffInv_init (s0 : State) (hl : s0.stack.length ≤ 1024) : EffInv s0 Eff
     by simp [EffSState.init, SState.init], by simp [EffSState.init, SState.init]; omega,
     by simp [EffSState.init, effRun], rfl, rfl, s0.pc, ?_⟩
   simp [EffSState.init, effRun, conc, SState.init]
-
-theorem EffBlock.lift_G {f : Fork} {b : EffBlock} {X : EffSState} (h : EffBlock.lift f b = some X) :
-    X.G.length = X.E.length := by
-  have := EffBlock.srun_mono b EffSState.init X h
-  obtain ⟨-, -, -, E2, G2, hE, hG⟩ := this
-  have h2 : E2.length = G2.length := by
-    have := EffBlock.srun_lengths b EffSState.init X rfl h
-    rw [hE, hG] at this; simpa [EffSState.init] using this.symm
-  rw [hE, hG]; simp [EffSState.init, h2]
 
 end EvmOpt

@@ -96,8 +96,9 @@ gasol's SFS rules (`sfs_generator/gasol_optimization.py`), `X` = any term:
 - not taken: gasol's `DIV(X,X) → 1` / `SDIV(X,X) → 1` (unsound, `gasol-bugs.md` 3)
 - (EXP rules `EXP(X,0)`, `EXP(X,1)`, `EXP(1,X)` wait for EXP support)
 
-### 5. Peephole rewriter (untrusted proposals, proven driver) [done]
-- [done] `pass`/`passes` driver: each window rewrite is validated by `StackBlock.check`; `pass_sound`.
+### 5. Peephole rewriter (untrusted proposals) [done]
+- [done] `pass`/`passes` driver: each window rewrite is validated by `StackBlock.check`. Its
+  soundness proof `pass_sound` was dropped: `EffBlock.check` re-checks every output.
 - [done] regression tests `Tests/Peephole.lean`
 Stack-local windows proposing candidates for the checker:
 - [done] `SWAPn SWAPn → ε`
@@ -139,7 +140,7 @@ Stack-local windows proposing candidates for the checker:
 ### 7. SSA lift / rewrite / lower (block level) [done]
 - [done] Lowering by goal-directed search (`Search.lean`): Dijkstra on gas over normalised
   symbolic states; moves restricted to DUP/SWAP within the original depth, POP, target
-  constants, ops producing target subterms. Validated by `StackBlock.check`; `StackBlock.optimize_sound`.
+  constants, ops producing target subterms. Validated by `StackBlock.check`, then `EffBlock.check`.
   Finds gasol's `redundant_swap` optimum `DUP2 SWAP5` in 60 ms.
 - [done] Env reads as terms: ADDRESS ORIGIN CALLER CALLVALUE CALLDATALOAD CALLDATASIZE
   GASPRICE RETURNDATASIZE BLOCKHASH COINBASE TIMESTAMP NUMBER PREVRANDAO GASLIMIT CHAINID

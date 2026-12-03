@@ -293,16 +293,6 @@ def dupZero (f : Fork) (b : StackBlock) : StackBlock := Id.run do
 def StackBlock.tryCand (f : Fork) (b c : StackBlock) : StackBlock :=
   if StackBlock.check f b c && sizeOk f b c && decide (StackBlock.score f c < StackBlock.score f b) then c else b
 
-theorem StackBlock.tryCand_sound (f : Fork) (σ : State) (b c : StackBlock) {stk r : List UInt256}
-    (hl : stk.length ≤ 1024) (h : StackBlock.run f σ b stk = some r) :
-    StackBlock.run f σ (StackBlock.tryCand f b c) stk = some r ∧ StackBlock.cost f (StackBlock.tryCand f b c) ≤ StackBlock.cost f b := by
-  unfold StackBlock.tryCand
-  split
-  · next hc =>
-    simp only [Bool.and_eq_true] at hc
-    exact StackBlock.check_sound hc.1.1 hl h
-  · exact ⟨h, Nat.le_refl _⟩
-
 def cheaper (f : Fork) (a b : Option StackBlock) : Option StackBlock :=
   match a, b with
   | some x, some y => if StackBlock.score f y < StackBlock.score f x then some y else some x
@@ -318,18 +308,5 @@ def StackBlock.optimize (f : Fork) (b : StackBlock) : StackBlock :=
   match cheaper f sr g with
   | some c => StackBlock.tryCand f p c
   | none => p
-
-theorem StackBlock.optimize_sound (f : Fork) (σ : State) (b : StackBlock) {stk r : List UInt256}
-    (hl : stk.length ≤ 1024) (h : StackBlock.run f σ b stk = some r) :
-    StackBlock.run f σ (StackBlock.optimize f b) stk = some r ∧ StackBlock.cost f (StackBlock.optimize f b) ≤ StackBlock.cost f b := by
-  obtain ⟨h1, h2⟩ := peephole_sound f σ b hl h
-  obtain ⟨h3, h4⟩ := StackBlock.tryCand_sound f σ _ (dupZero f (peephole f b)) hl h1
-  unfold StackBlock.optimize
-  dsimp only
-  split
-  · next c _ =>
-    obtain ⟨h5, h6⟩ := StackBlock.tryCand_sound f σ _ c hl h3
-    exact ⟨h5, by omega⟩
-  · exact ⟨h3, by omega⟩
 
 end EvmOpt

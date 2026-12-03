@@ -121,15 +121,7 @@ theorem lt_zero_of {a b : UInt256} (h : b.toNat = 0) : lt a b = ofNat 0 := by
 
 theorem lt_self' (a : UInt256) : lt a a = ofNat 0 := by simp [lt]
 
-theorem gt_eq_lt (a b : UInt256) : gt a b = lt b a := rfl
-
-theorem sgt_eq_slt (a b : UInt256) : sgt a b = slt b a := rfl
-
 theorem slt_self' (a : UInt256) : slt a a = ofNat 0 := by simp [slt]
-
-theorem isZero_isZero_isZero (a : UInt256) : isZero (isZero (isZero a)) = isZero a := by
-  unfold isZero
-  by_cases h : a.toNat = 0 <;> simp [h]
 
 theorem lnot_lnot (a : UInt256) : lnot (lnot a) = a := by
   apply ext_toNat

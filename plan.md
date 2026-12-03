@@ -67,10 +67,10 @@ memory/storage rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
   CSE when no intervening memory write overlaps its range.
 - [todo] Scheduler/search: keep effects in a legal order; emit loads/stores from the
   effect list.
-- [wip] Reordering independent effects: first, adjacent MSTOREs at constant offsets with
-  disjoint 32-byte ranges commute (Solidity's mapping-slot `PUSH0 MSTORE` / `PUSH1 0x20
-  MSTORE`); the checker compares effect lists after sorting such runs, the search may emit
-  either store first. Unvalidated gasol rewrites of this shape: 754 gas (158 runs).
+- [todo] Reordering independent effects beyond adjacent constant-offset MSTOREs (done:
+  `effMatch`): memory vs. storage ops, symbolic offsets. Low value on the corpus: gasol's
+  remaining reorderings are 61 gas, and letting our search emit swapped stores gained
+  nothing (it already reaches gasol's cost on the mapping-slot blocks without swapping).
 - [todo] Corpus re-run vs gasol including its memory/storage blocks (gasol temp dir inside
   the scratchpad, deleted afterwards: one run left 11G in /tmp); log confirmed bugs.
 

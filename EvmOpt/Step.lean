@@ -1,4 +1,5 @@
 import EvmOpt.Decode
+import EvmOpt.U256
 
 namespace EvmOpt
 open EvmSemantics EvmSemantics.EVM
@@ -191,35 +192,5 @@ theorem Instr.exec_step {s : State} {i : Instr} {stk' : List UInt256} (hr : Read
     · env0 StepRunning.chainid
     · env0 StepRunning.selfbalance
     · env0 StepRunning.basefee
-
-end EvmOpt
-
-namespace EvmOpt
-open EvmSemantics EvmSemantics.EVM
-
-theorem UInt256.ext' {a b : UInt256} (h : a.toNat = b.toNat) : a = b := by
-  cases a; cases b; simp only [UInt256.toNat] at h; congr; exact Fin.ext h
-
-theorem UInt256.toNat_add (a b : UInt256) : (a + b).toNat = (a.toNat + b.toNat) % UInt256.size := by
-  rfl
-
-theorem UInt256.toNat_ofNat (n : Nat) : (UInt256.ofNat n).toNat = n % UInt256.size := by
-  rfl
-
-theorem pc_add_add (p : UInt256) (a b : Nat) :
-    p + UInt256.ofNat a + UInt256.ofNat b = p + UInt256.ofNat (a + b) := by
-  apply UInt256.ext'
-  simp only [UInt256.toNat_add, UInt256.toNat_ofNat, Nat.add_mod_mod, Nat.mod_add_mod,
-    Nat.add_assoc]
-
-theorem pc_add_zero (p : UInt256) : p + UInt256.ofNat 0 = p := by
-  apply UInt256.ext'
-  simp only [UInt256.toNat_add, UInt256.toNat_ofNat, Nat.zero_mod, Nat.add_zero]
-  exact Nat.mod_eq_of_lt p.val.isLt
-
-theorem toNat_pc_add {p : UInt256} {k : Nat} (h : p.toNat + k < UInt256.size) :
-    (p + UInt256.ofNat k).toNat = p.toNat + k := by
-  simp only [UInt256.toNat_add, UInt256.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega : k < UInt256.size), Nat.mod_eq_of_lt h]
 
 end EvmOpt

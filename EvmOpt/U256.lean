@@ -1,8 +1,9 @@
-import EvmOpt.Sound
+import EvmOpt.Instr
 
 namespace EvmSemantics.UInt256
 
-theorem ext_toNat {a b : UInt256} (h : a.toNat = b.toNat) : a = b := EvmOpt.UInt256.ext' h
+theorem ext_toNat {a b : UInt256} (h : a.toNat = b.toNat) : a = b := by
+  cases a; cases b; simp only [UInt256.toNat] at h; congr; exact Fin.ext h
 
 theorem toNat_lt (a : UInt256) : a.toNat < size := a.val.isLt
 
@@ -326,7 +327,8 @@ theorem div_shl_one {x y one : UInt256} (h : one.toNat = 1) :
 
 theorem eq_shl_one_of_pow {c : UInt256} {k : Nat} (h : c.toNat = 2 ^ k) (hk : k < 256) :
     c = shiftLeft (ofNat 1) (ofNat k) := by
-  have hk' : (ofNat k).toNat = k := toNat_ofNat_small (by rw [size_eq]; exact Nat.lt_trans hk (by decide))
+  have hk' : (ofNat k).toNat = k := toNat_ofNat_small (by rw [size_eq]; exact Nat.lt_trans hk (by
+      decide))
   apply ext_toNat
   unfold shiftLeft
   rw [hk', if_neg (by omega), toNat_ofNat_one]
@@ -338,3 +340,30 @@ theorem pow_log_lt {n : Nat} (h : 2 ^ Nat.log2 n = n) (hn : n < size) : Nat.log2
   exact (Nat.pow_lt_pow_iff_right (by decide)).1 hn
 
 end EvmSemantics.UInt256
+
+namespace EvmOpt
+open EvmSemantics EvmSemantics.EVM
+
+theorem UInt256.toNat_add (a b : UInt256) : (a + b).toNat = (a.toNat + b.toNat) % UInt256.size := by
+  rfl
+
+theorem UInt256.toNat_ofNat (n : Nat) : (UInt256.ofNat n).toNat = n % UInt256.size := by
+  rfl
+
+theorem pc_add_add (p : UInt256) (a b : Nat) :
+    p + UInt256.ofNat a + UInt256.ofNat b = p + UInt256.ofNat (a + b) := by
+  apply UInt256.ext_toNat
+  simp only [UInt256.toNat_add, UInt256.toNat_ofNat, Nat.add_mod_mod, Nat.mod_add_mod,
+    Nat.add_assoc]
+
+theorem pc_add_zero (p : UInt256) : p + UInt256.ofNat 0 = p := by
+  apply UInt256.ext_toNat
+  simp only [UInt256.toNat_add, UInt256.toNat_ofNat, Nat.zero_mod, Nat.add_zero]
+  exact Nat.mod_eq_of_lt p.val.isLt
+
+theorem toNat_pc_add {p : UInt256} {k : Nat} (h : p.toNat + k < UInt256.size) :
+    (p + UInt256.ofNat k).toNat = p.toNat + k := by
+  simp only [UInt256.toNat_add, UInt256.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt (by omega : k < UInt256.size), Nat.mod_eq_of_lt h]
+
+end EvmOpt

@@ -129,7 +129,8 @@ theorem simp1_eval (o : ArithOp) (a : Term) (ρ : Ctx) :
 /-- `t` is the constant `2^k` with `k ≥ 1`: the `k`. -/
 def pow2? (t : Term) : Option Nat :=
   match t with
-  | .const v => if 2 ≤ v.toNat ∧ 2 ^ Nat.log2 v.toNat = v.toNat then some (Nat.log2 v.toNat) else none
+  | .const v => if 2 ≤ v.toNat ∧ 2 ^ Nat.log2 v.toNat = v.toNat then some (Nat.log2
+      v.toNat) else none
   | _ => none
 
 theorem pow2_eval {t : Term} {k : Nat} (h : pow2? t = some k) (ρ : Ctx) :

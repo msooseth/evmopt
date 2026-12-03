@@ -1,9 +1,30 @@
-import EvmOpt.Peephole
+import EvmOpt.EffCheck
 
 /-! Untrusted peephole proposals. Every proposal is re-validated by `StackBlock.check` in `pass`. -/
 
 namespace EvmOpt
 open EvmSemantics EvmSemantics.EVM
+
+/-- A local rewrite proposal at the head of a block: replace the first `k` instructions. -/
+abbrev Rule := Fork → StackBlock → Option (Nat × StackBlock)
+
+/-- One left-to-right pass; each proposal is kept only if `StackBlock.check` accepts the window. -/
+def pass (f : Fork) (rule : Rule) (b : StackBlock) : StackBlock :=
+  match b with
+  | [] => []
+  | i :: rest =>
+    match rule f (i :: rest) with
+    | some (k, w') =>
+      if 0 < k ∧ StackBlock.check f ((i :: rest).take k) w' then w' ++ pass f rule ((i ::
+          rest).drop k)
+      else i :: pass f rule rest
+    | none => i :: pass f rule rest
+termination_by b.length
+decreasing_by all_goals simp_wf; all_goals omega
+
+def passes (f : Fork) (rule : Rule) : Nat → StackBlock → StackBlock
+  | 0, b => b
+  | n + 1, b => passes f rule n (pass f rule b)
 
 /-- Minimal big-endian bytes of `n` (`[]` for 0). -/
 partial def natBytes (n : Nat) : List UInt8 :=
@@ -19,8 +40,6 @@ def pushOf (f : Fork) (v : UInt256) : Instr :=
 def pushedVal : Instr → Option UInt256
   | .push bs => if bs.length ≤ 32 then some (pushVal bs) else none
   | _ => none
-
-def isPushOf (i : Instr) (n : Nat) : Bool := (pushedVal i).any (·.toNat == n)
 
 def maxWord : Nat := UInt256.size - 1
 

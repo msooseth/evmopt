@@ -115,27 +115,28 @@ def sopt (s : String) (f : Fork := .Cancun) : String :=
 #guard sopt "XOR ISZERO" = "EQ"
 
 -- effect blocks: stack code around memory/storage ops is optimised, effects keep their order
-def xblk (s : String) : EffBlock :=
+def eblk (s : String) : EffBlock :=
   (parseBlock s).filterMap fun | .ins x => some x | _ => none
 
-def xopt (s : String) (f : Fork := .Cancun) : String :=
-  " ".intercalate ((EffBlock.optimize f (xblk s)).map EffInstr.show)
+def eopt (s : String) (f : Fork := .Cancun) : String :=
+  " ".intercalate ((EffBlock.optimize f (eblk s)).map EffInstr.show)
 
-#guard xopt "CALLER PUSH1 0x00 MSTORE PUSH1 0x20 PUSH1 0x00 KECCAK256 SLOAD DUP1 PUSH1 0x01 ADD SWAP1 POP"
+#guard eopt "CALLER PUSH1 0x00 MSTORE PUSH1 0x20 PUSH1 0x00 KECCAK256 SLOAD DUP1 PUSH1 0x01 ADD SWAP1 POP"
   = "CALLER PUSH0 MSTORE PUSH1 0x20 PUSH0 KECCAK256 SLOAD PUSH1 0x01 ADD"
-#guard xopt "PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE SWAP1 DUP2 SWAP1 PUSH1 0x20 DUP3 ADD SWAP1"
+#guard eopt "PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE SWAP1 DUP2 SWAP1 PUSH1 0x20 DUP3 ADD SWAP1"
   = "PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE DUP1 PUSH1 0x20 ADD DUP2 SWAP3"
 -- effects may not be dropped or reordered (milestone 1)
-#guard !EffBlock.check .Cancun (xblk "PUSH0 MLOAD POP") (xblk "")
-#guard !EffBlock.check .Cancun (xblk "PUSH0 SLOAD PUSH1 0x01 SLOAD") (xblk "PUSH1 0x01 SLOAD PUSH0 SLOAD SWAP1")
-#guard EffBlock.check .Cancun (xblk "PUSH0 MLOAD DUP1 ADD") (xblk "PUSH0 MLOAD DUP1 ADD")
+#guard !EffBlock.check .Cancun (eblk "PUSH0 MLOAD POP") (eblk "")
+#guard !EffBlock.check .Cancun (eblk "PUSH0 SLOAD PUSH1 0x01 SLOAD") (eblk
+    "PUSH1 0x01 SLOAD PUSH0 SLOAD SWAP1")
+#guard EffBlock.check .Cancun (eblk "PUSH0 MLOAD DUP1 ADD") (eblk "PUSH0 MLOAD DUP1 ADD")
 -- concrete differential on effect blocks catches overlap-unaware store-to-load forwarding
 #guard (EffBlock.counterexample .Cancun
-  (xblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x10 MSTORE PUSH0 MLOAD")
-  (xblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x10 MSTORE DUP1")).isSome
+  (eblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x10 MSTORE PUSH0 MLOAD")
+  (eblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x10 MSTORE DUP1")).isSome
 #guard (EffBlock.counterexample .Cancun
-  (xblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x20 MSTORE PUSH0 MLOAD")
-  (xblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x20 MSTORE DUP1")).isNone
+  (eblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x20 MSTORE PUSH0 MLOAD")
+  (eblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x20 MSTORE DUP1")).isNone
 
 -- assembler constants are opaque atoms: blocks are no longer cut at them
 def topt (s : String) (f : Fork := .Cancun) : String :=
@@ -148,20 +149,20 @@ def topt (s : String) (f : Fork := .Cancun) : String :=
 #guard topt "PUSH [tag] 7 PUSH [tag] 8 EQ" = "PUSH [tag] 7 PUSH [tag] 8 EQ"
 
 -- 5-wide windows find in-place updates at depth (gasol's SWAP3 PUSH1 0x20 ADD SWAP3 form)
-#guard xopt "SWAP8 POP PUSH1 0x20 DUP4 ADD SWAP3 POP POP PUSH1 0x01 ADD"
+#guard eopt "SWAP8 POP PUSH1 0x20 DUP4 ADD SWAP3 POP POP PUSH1 0x01 ADD"
   = "SWAP8 POP SWAP2 PUSH1 0x20 ADD SWAP2 POP PUSH1 0x01 ADD"
 -- exponential term trees are left alone instead of hanging the optimiser
 def dupAdd (n : Nat) : String := "CALLER" ++ String.join (List.replicate n " DUP1 ADD")
-#guard maxTermSize (xblk (dupAdd 24)) > termSizeLimit
-#guard xopt (dupAdd 24) = "CALLER" ++ String.join (List.replicate 24 " DUP1 ADD")
+#guard maxTermSize (eblk (dupAdd 24)) > termSizeLimit
+#guard eopt (dupAdd 24) = "CALLER" ++ String.join (List.replicate 24 " DUP1 ADD")
 
 -- SSTORE/TSTORE are effects, not barriers
-#guard xopt "PUSH1 0x01 PUSH1 0x02 ADD PUSH0 SSTORE DUP1 POP" = "PUSH1 0x03 PUSH0 SSTORE"
-#guard xopt "CALLER DUP1 PUSH0 TSTORE POP" = "CALLER PUSH0 TSTORE"
-#guard !EffBlock.check .Cancun (xblk "PUSH1 0x01 PUSH0 SSTORE PUSH1 0x02 PUSH0 SSTORE")
-  (xblk "PUSH1 0x02 PUSH0 SSTORE PUSH1 0x01 PUSH0 SSTORE")
+#guard eopt "PUSH1 0x01 PUSH1 0x02 ADD PUSH0 SSTORE DUP1 POP" = "PUSH1 0x03 PUSH0 SSTORE"
+#guard eopt "CALLER DUP1 PUSH0 TSTORE POP" = "CALLER PUSH0 TSTORE"
+#guard !EffBlock.check .Cancun (eblk "PUSH1 0x01 PUSH0 SSTORE PUSH1 0x02 PUSH0 SSTORE")
+  (eblk "PUSH1 0x02 PUSH0 SSTORE PUSH1 0x01 PUSH0 SSTORE")
 -- the SSTORE sentry sees the gas left: no stack work may move in front of an SSTORE
-#guard !EffBlock.check .Cancun (xblk "PUSH1 0x01 PUSH0 SSTORE PUSH1 0x02 PUSH1 0x03 ADD")
-  (xblk "PUSH1 0x05 PUSH1 0x01 PUSH0 SSTORE")
-#guard EffBlock.check .Cancun (xblk "PUSH1 0x02 PUSH1 0x03 ADD PUSH1 0x01 PUSH0 SSTORE")
-  (xblk "PUSH1 0x05 PUSH1 0x01 PUSH0 SSTORE")
+#guard !EffBlock.check .Cancun (eblk "PUSH1 0x01 PUSH0 SSTORE PUSH1 0x02 PUSH1 0x03 ADD")
+  (eblk "PUSH1 0x05 PUSH1 0x01 PUSH0 SSTORE")
+#guard EffBlock.check .Cancun (eblk "PUSH1 0x02 PUSH1 0x03 ADD PUSH1 0x01 PUSH0 SSTORE")
+  (eblk "PUSH1 0x05 PUSH1 0x01 PUSH0 SSTORE")

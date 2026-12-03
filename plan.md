@@ -173,7 +173,7 @@ Stack-local windows proposing candidates for the checker:
 ### 8. Memory, storage, KECCAK (next) [todo]
 Goal: optimise the blocks we now cut at barriers, and validate gasol's memory/storage
 rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
-- [done] Concrete core (`Mem.lean`): `EffInstr` = `Instr` + MLOAD MSTORE MSTORE8 SLOAD TLOAD
+- [done] Concrete core (`EffRun.lean`): `EffInstr` = `Instr` + MLOAD MSTORE MSTORE8 SLOAD TLOAD
   TSTORE KECCAK256; `EffBlock.run` over the full frame `State`, each op updating exactly the fields
   of its `StepRunning` rule incl. dynamic gas (memory expansion, cold SLOAD surcharge, KECCAK
   words) and pc; `EffInstr.exec_step`/`EffBlock.run_spec`: `EffBlock.run b s = some s'` ⇒ `Steps s s'`.
@@ -186,14 +186,14 @@ rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
   SSTOREs are optimised on their own first (the schedulers emit a store only when something
   needs it, i.e. after all stack work, which `gasOk` rejects). Corpus (30 contracts): gas
   saved 23389 -> 23909, wall 189 s -> 218 s.
-- [done] Effect-preserving milestone (`MemLift.lean`): symbolic state = stack terms + ordered
+- [done] Effect-preserving milestone (`EffLift.lean`): symbolic state = stack terms + ordered
   effect list (op, argument terms) + static gas; load/KECCAK results are `Term.eff i`.
   `effRun` replays the effects; each op factored into gas-free `apply` + `costAt`, so
   `EffBlock.srun_eq_run` (concrete run = symbolic prediction, exact failure conditions) needs no gas
   formula: equal effect lists give equal effect gas. `EffBlock.check` (same normalised effects,
   stack result, depth/slack, ≤ static gas); `EffBlock.check_sound`, `EffBlock.check_spec` (end-to-end on
   `Steps`).
-- [done] Candidate generation for effect blocks (`EffOpt.lean`): per-segment `StackBlock.optimize`
+- [done] Candidate generation for effect blocks (`EffSearch.lean`, `Optimize.lean`): per-segment `StackBlock.optimize`
   and `EffBlock.greedy` (effects emitted in order, CSE across them), both validated by `EffBlock.check`;
   `EffBlock.optimize_sound`, and `EffBlock.optimize_spec` (end-to-end on `Steps`, the headline). Frontend
   no longer cuts blocks at MLOAD MSTORE MSTORE8 SLOAD TLOAD KECCAK256 (TSTORE still a barrier). Corpus (30 contracts): stack-op gas saved 7333 ->

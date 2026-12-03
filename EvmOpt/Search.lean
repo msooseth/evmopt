@@ -32,7 +32,8 @@ structure SearchCfg where
   maxNodes : Nat := 5000
   maxLen : Nat := 10
 
-def StackBlock.search (f : Fork) (b : StackBlock) (cfg : SearchCfg := {}) : Option StackBlock := Id.run do
+def StackBlock.search (f : Fork) (b : StackBlock) (cfg : SearchCfg :=
+    {}) : Option StackBlock := Id.run do
   let some S := StackBlock.lift f b | return none
   let target := S.ts.map norm
   let subs : Std.HashMap Term Unit :=
@@ -102,7 +103,8 @@ def dupAt (p : Nat) : Option Instr := if h : p < 16 then some (.dup ⟨p, h⟩) 
 def swapAt (p : Nat) : Option Instr :=
   if h : 1 ≤ p ∧ p ≤ 16 then some (.swap ⟨p - 1, by omega⟩) else none
 
-def StackBlock.score (f : Fork) (b : StackBlock) : Nat := StackBlock.cost f b + 3 * StackBlock.size b
+def StackBlock.score (f : Fork) (b :
+    StackBlock) : Nat := StackBlock.cost f b + 3 * StackBlock.size b
 
 /-- Cheapest way (gas + 3·bytes) to materialise constant `v`; solc uses the same tricks. -/
 def constRecipe (f : Fork) (v : UInt256) : StackBlock := Id.run do
@@ -117,7 +119,8 @@ def constRecipe (f : Fork) (v : UInt256) : StackBlock := Id.run do
   for s in [8:256:8] do
     if n % 2 ^ s = 0 && 0 < n then
       cands := [p1 (n / 2 ^ s), p1 s, .op .SHL] :: cands
-  return cands.foldl (fun best c => if StackBlock.score f c < StackBlock.score f best then c else best) [pushOf f v]
+  return cands.foldl (fun best c => if StackBlock.score f c < StackBlock.score f best then c else
+      best) [pushOf f v]
 
 /-- Remaining uses of each term (goal occurrences + uses as an operand). -/
 abbrev Demand := Std.HashMap Term Nat
@@ -171,7 +174,8 @@ partial def emit (f : Fork) (t : Term) (cur : List Term) (d : Demand) (mode : EM
         let (c', p', dd') ← emit f a c dd m
         return (c', pr ++ p', dd', false)) (cur, [], d, true)
       let best := match go t.args, (if comm then go t.args.reverse else none) with
-        | some x, some y => if StackBlock.cost f y.2.1 < StackBlock.cost f x.2.1 then some y else some x
+        | some x, some y =>
+          if StackBlock.cost f y.2.1 < StackBlock.cost f x.2.1 then some y else some x
         | some x, none => some x
         | none, y => y
       let (cur', prog, d', _) ← best
@@ -245,7 +249,8 @@ partial def preclean (cur : List Term) (d : Demand) (fuel : Nat := 64) : List Te
   | [] => ([], [])
 
 /-- Greedy lowering of the block's normalised SFS. -/
-def StackBlock.greedyWith (pre bottom reserve : Bool) (f : Fork) (b : StackBlock) : Option StackBlock := do
+def StackBlock.greedyWith (pre bottom reserve : Bool) (f : Fork) (b :
+    StackBlock) : Option StackBlock := do
   let S ← StackBlock.lift f b
   let goal := S.ts.map norm
   let init := (List.range S.d).map Term.var
@@ -281,7 +286,8 @@ def dupZero (f : Fork) (b : StackBlock) : StackBlock := Id.run do
     let i' := match i with
       | .dup n =>
         match (ensure i.need S).ts[n.val]? with
-        | some t => if norm t == .const ⟨0⟩ || norm t == .const (UInt256.ofNat 0) then .push [] else i
+        | some t => if norm t == .const ⟨0⟩ || norm t == .const (UInt256.ofNat
+            0) then .push [] else i
         | none => i
       | _ => i
     out := out.push i'
@@ -291,7 +297,8 @@ def dupZero (f : Fork) (b : StackBlock) : StackBlock := Id.run do
 /-- Keep candidate `c` for `b` only if `StackBlock.check` accepts it and it is an improvement under
     the size policy. -/
 def StackBlock.tryCand (f : Fork) (b c : StackBlock) : StackBlock :=
-  if StackBlock.check f b c && sizeOk f b c && decide (StackBlock.score f c < StackBlock.score f b) then c else b
+  if StackBlock.check f b c && sizeOk f b c && decide (StackBlock.score f c < StackBlock.score f
+      b) then c else b
 
 def cheaper (f : Fork) (a b : Option StackBlock) : Option StackBlock :=
   match a, b with

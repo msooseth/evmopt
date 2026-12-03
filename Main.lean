@@ -62,7 +62,7 @@ def loadJson (path : String) : IO Lean.Json := do
   | .error e => throw (IO.userError s!"{path}: {e}")
 
 def showBlock (b : StackBlock) : String := " ".intercalate (b.map Instr.show)
-def showX (b : EffBlock) : String := " ".intercalate (b.map EffInstr.show)
+def showEff (b : EffBlock) : String := " ".intercalate (b.map EffInstr.show)
 
 def sameItems (a b : List Item) : Bool := a.map Item.show == b.map Item.show
 
@@ -123,15 +123,17 @@ def gasolCmp (f : Fork) (orig opt : String) (verbose : Bool) : IO Unit := do
           let ours := EffBlock.optimize f (b.map .base)
           let gasolOk := b == b' || StackBlock.check f b b'
           let cg := if gasolOk then StackBlock.cost f b' else StackBlock.cost f b
-          gOrig := gOrig + StackBlock.cost f b; gGasol := gGasol + cg; gOurs := gOurs + EffBlock.cost f ours
+          gOrig := gOrig + StackBlock.cost f b; gGasol := gGasol + cg
+          gOurs := gOurs + EffBlock.cost f ours
           if EffBlock.cost f ours < cg then oursBetter := oursBetter + 1
           else if cg < EffBlock.cost f ours then
             gasolBetter := gasolBetter + 1
             if verbose then
-              IO.println s!"[gasol better] {showBlock b}\n  gasol: {showBlock b'}\n  ours:  {showX ours}"
+              IO.println s!"[gasol better] {showBlock b}\n  gasol: {showBlock b'}\n  ours:  {showEff ours}"
           if b == b' then nSame := nSame + 1
           else if StackBlock.check f b b' then
-            nOk := nOk + 1; gasBefore := gasBefore + StackBlock.cost f b; gasAfter := gasAfter + StackBlock.cost f b'
+            nOk := nOk + 1
+            gasBefore := gasBefore + StackBlock.cost f b; gasAfter := gasAfter + StackBlock.cost f b'
           else
             nRej := nRej + 1
             let cex := StackBlock.counterexample f b b'
@@ -153,8 +155,8 @@ def gasolCmp (f : Fork) (orig opt : String) (verbose : Bool) : IO Unit := do
               | some (what, stk) =>
                 nEffBad := nEffBad + 1
                 IO.println s!"[WRONG effect block: {what}] input top {stk}"
-                IO.println s!"  orig:  {showX b}"
-                IO.println s!"  gasol: {showX b'}"
+                IO.println s!"  orig:  {showEff b}"
+                IO.println s!"  gasol: {showEff b'}"
               | none => nEffUnval := nEffUnval + 1
           | _, _ => nMixed := nMixed + 1
   IO.println s!"blocks: unchanged {nSame}, validated {nOk} (gas {gasBefore} -> {gasAfter}), \

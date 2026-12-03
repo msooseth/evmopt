@@ -1,5 +1,4 @@
-import EvmOpt.Sound
-import EvmOpt.Decode
+import EvmOpt.Step
 
 /-! Blocks with memory, storage and KECCAK256 (stage 8). The block state is the full frame
     `State`; each operation updates exactly the fields its `StepRunning` rule updates,
@@ -275,7 +274,8 @@ theorem effect_preserves {f : Fork} {x : EffInstr} {s s1 : State} (h : x.effect 
     split at h <;> (try contradiction) <;> (split at h <;> try contradiction) <;>
       (simp only [Option.some.injEq] at h; subst h; exact ⟨rfl, rfl⟩)
 
-theorem EffBlock.encode_cons (x : EffInstr) (b : EffBlock) : EffBlock.encode (x :: b) = x.bytes ++ EffBlock.encode b := by
+theorem EffBlock.encode_cons (x : EffInstr) (b : EffBlock) : EffBlock.encode (x ::
+    b) = x.bytes ++ EffBlock.encode b := by
   simp [EffBlock.encode]
 
 /-- **Stage 8 headline (concrete).** If the code at `pc` is `b` and `EffBlock.run` succeeds, the

@@ -1,11 +1,46 @@
-import EvmOpt.MemLift
+import EvmOpt.EffLift
 
-/-! Assembler constants. An asm block may contain `EffInstr.tag k`; the assembler later
-    replaces each by `PUSH (ρ k)`. `EffBlock.check` on the asm blocks (tags as opaque atoms) implies
-    that the assembled blocks agree, for every assignment `ρ`. -/
+/-! The checker and its soundness. Asm blocks may contain `EffInstr.tag k`, which the
+    assembler replaces by `PUSH (ρ k)`; `EffBlock.check` treats tags as opaque atoms, and its
+    acceptance implies that the assembled blocks agree for every assignment `ρ`. -/
 
 namespace EvmOpt
 open EvmSemantics EvmSemantics.EVM
+
+def normE (E : List (MemOp × List Term)) : List (MemOp × List Term) :=
+  E.map fun e => (e.1, e.2.map norm)
+
+/-- At every gas-dependent effect (SSTORE) the candidate has spent no more static gas. -/
+def gasOk : List (MemOp × List Term) → List Nat → List Nat → Bool
+  | e :: E, g :: G, g' :: G' => (!e.1.gasDep || decide (g' ≤ g)) && gasOk E G G'
+  | [], [], [] => true
+  | _, _, _ => false
+
+/-- Accepts `b'` only if it has the same effects (normalised arguments) in the same order,
+    the same normalised stack result, no deeper reads, no less stack room, no more
+    stack-instruction gas, and none more before any SSTORE. -/
+def EffBlock.check (f : Fork) (b b' : EffBlock) : Bool :=
+  match EffBlock.lift f b, EffBlock.lift f b' with
+  | some X, some X' =>
+    normE X.E == normE X'.E && decide (X'.S.d ≤ X.S.d) &&
+    decide (X.S.slack + ((X.S.d : Int) - X'.S.d) ≤ X'.S.slack) && decide (X'.sc ≤ X.sc) &&
+    gasOk X.E X.G X'.G &&
+    (X.S.ts.map norm == (X'.S.ts ++ vars X'.S.d (X.S.d - X'.S.d)).map norm)
+  | _, _ => false
+
+/-- A stack-only block is an effect block without effects; one checker serves both. -/
+def StackBlock.check (f : Fork) (b b' : StackBlock) : Bool :=
+  EffBlock.check f (b.map .base) (b'.map .base)
+
+theorem conc_eq_of_norm {ρ : Ctx} {S S' : SState} (hd : S'.d ≤ S.d) (hl : S.d ≤ ρ.stk.length)
+    (hts : S.ts.map norm = (S'.ts ++ vars S'.d (S.d - S'.d)).map norm) :
+    conc ρ S' = conc ρ S := by
+  have hv := vars_eval ρ S'.d (S.d - S'.d) (by omega)
+  simp only [conc]
+  have hdrop : ρ.stk.drop S'.d = (ρ.stk.drop S'.d).take (S.d - S'.d) ++ ρ.stk.drop S.d := by
+    conv => lhs; rw [← List.take_append_drop (S.d - S'.d) (ρ.stk.drop S'.d)]
+    rw [List.drop_drop]; congr 2; omega
+  rw [hdrop, ← hv, ← List.append_assoc, ← List.map_append, eval_eq_of_norm_eq hts]
 
 def EffInstr.assemble (ρ : Nat → List UInt8) : EffInstr → EffInstr
   | .tag k => .base (.push (ρ k))
@@ -85,7 +120,8 @@ theorem sstep_subst (v : Nat → UInt256) (i : Instr) (S : SState) :
 
 theorem EffInstr.sstep_assemble (f : Fork) (ρ : Nat → List UInt8)
     (hρ : ∀ k, 1 ≤ (ρ k).length ∧ (ρ k).length ≤ 32) (x : EffInstr) (X : EffSState) :
-    EffInstr.sstep f (x.assemble ρ) (X.subst (tagVal ρ)) = (EffInstr.sstep f x X).map (·.subst (tagVal ρ)) := by
+    EffInstr.sstep f (x.assemble ρ) (X.subst (tagVal ρ)) = (EffInstr.sstep f x X).map (·.subst
+        (tagVal ρ)) := by
   cases x with
   | base i =>
     simp only [EffInstr.assemble, EffInstr.sstep]
@@ -117,7 +153,8 @@ theorem EffInstr.sstep_assemble (f : Fork) (ρ : Nat → List UInt8)
 theorem EffBlock.srun_assemble (f : Fork) (ρ : Nat → List UInt8)
     (hρ : ∀ k, 1 ≤ (ρ k).length ∧ (ρ k).length ≤ 32) :
     ∀ (b : EffBlock) (X : EffSState),
-    EffBlock.srun f (assemble ρ b) (X.subst (tagVal ρ)) = (EffBlock.srun f b X).map (·.subst (tagVal ρ)) := by
+    EffBlock.srun f (assemble ρ b) (X.subst (tagVal ρ)) = (EffBlock.srun f b X).map (·.subst
+        (tagVal ρ)) := by
   intro b
   induction b with
   | nil => intro X; rfl
@@ -205,7 +242,8 @@ theorem conc_subst (v : Nat → UInt256) (ρ : Ctx) (S : SState) :
 /-- **Soundness with assembler constants.** If `EffBlock.check` accepts `b'` for `b` (tags as
     atoms), then for every tag assignment, the assembled `b'` reaches the frame the
     assembled `b` reaches, except `pc`, with at least as much gas. -/
-theorem EffBlock.check_sound_tags {f : Fork} {b b' : EffBlock} {s0 s1 : State} (ρ : Nat → List UInt8)
+theorem EffBlock.check_sound_tags {f : Fork} {b b' : EffBlock} {s0 s1 : State} (ρ : Nat → List
+    UInt8)
     (hρ : ∀ k, 1 ≤ (ρ k).length ∧ (ρ k).length ≤ 32) (hc : EffBlock.check f b b' = true)
     (hl : s0.stack.length ≤ 1024) (h : EffBlock.run f (assemble ρ b) s0 = some s1) :
     ∃ s2, EffBlock.run f (assemble ρ b') s0 = some s2 ∧
@@ -261,13 +299,16 @@ theorem EffBlock.check_sound_tags {f : Fork} {b b' : EffBlock} {s0 s1 : State} (
   simp only [EffSState.subst, SState.subst] at c1 c2 c3 c4' h2 ⊢
   have hc1 : X'.S.d ≤ s0.stack.length := by omega
   have hc2 : (s0.stack.length : Int) - X'.S.d ≤ X'.S.slack := by omega
-  have hc3 : X'.sc + (effRun s0 s0.stack (List.map (fun e => (e.fst, List.map (Term.subst (tagVal ρ)) e.snd))
+  have hc3 : X'.sc + (effRun s0 s0.stack (List.map (fun e => (e.fst, List.map (Term.subst (tagVal
+      ρ)) e.snd))
       X.E) s0 [] 0).2.2 ≤ s0.gasAvailable := by omega
   simp only [hc1, hc2, hc3, c4', and_self, ↓reduceIte] at h2
   refine ⟨_, h2, ?_, by simp only; omega⟩
   simp only
-  have e1 := conc_subst (tagVal ρ) ⟨s0, s0.stack, (effRun s0 s0.stack (X.subst (tagVal ρ)).E s0 [] 0).2.1, fun _ => 0⟩ X'.S
-  have e2 := conc_subst (tagVal ρ) ⟨s0, s0.stack, (effRun s0 s0.stack (X.subst (tagVal ρ)).E s0 [] 0).2.1, fun _ => 0⟩ X.S
+  have e1 := conc_subst (tagVal ρ) ⟨s0, s0.stack, (effRun s0 s0.stack (X.subst (tagVal ρ)).E s0 []
+      0).2.1, fun _ => 0⟩ X'.S
+  have e2 := conc_subst (tagVal ρ) ⟨s0, s0.stack, (effRun s0 s0.stack (X.subst (tagVal ρ)).E s0 []
+      0).2.1, fun _ => 0⟩ X.S
   simp only [SState.subst, EffSState.subst] at e1 e2
   rw [e1, e2, conc_eq_of_norm hd c1 hts]
 
@@ -284,7 +325,8 @@ theorem assemble_id (ρ : Nat → List UInt8) :
 
 /-- **Stage 8 checker soundness.** If `EffBlock.check` accepts `b'` for `b`, then from any frame on
     which `b` runs, `b'` runs to the same frame except `pc` and with at least as much gas. -/
-theorem EffBlock.check_sound {f : Fork} {b b' : EffBlock} {s0 s1 : State} (hc : EffBlock.check f b b' = true)
+theorem EffBlock.check_sound {f : Fork} {b b' : EffBlock} {s0 s1 : State} (hc : EffBlock.check f b
+    b' = true)
     (hnt : ∀ x ∈ b, x.isTag = false) (hnt' : ∀ x ∈ b', x.isTag = false)
     (hl : s0.stack.length ≤ 1024) (h : EffBlock.run f b s0 = some s1) :
     ∃ s2, EffBlock.run f b' s0 = some s2 ∧
@@ -299,7 +341,8 @@ theorem EffBlock.check_sound {f : Fork} {b b' : EffBlock} {s0 s1 : State} (hc : 
 /-- **End-to-end guarantee for effect blocks.** With the accepted candidate `b'` in the
     code, the specification steps to the frame the original `b` would reach, except `pc`,
     with at least as much gas left. -/
-theorem EffBlock.check_spec {b b' : EffBlock} {s s1 : State} (hc : EffBlock.check s.fork b b' = true)
+theorem EffBlock.check_spec {b b' : EffBlock} {s s1 : State} (hc : EffBlock.check s.fork b b' =
+    true)
     (hnt : ∀ x ∈ b, x.isTag = false) (hnt' : ∀ x ∈ b', x.isTag = false)
     (hready : Ready s) (hcode : CodeAt s.executionEnv.code s.pc.toNat (EffBlock.encode b'))
     (hpc : s.pc.toNat + (EffBlock.encode b').length < UInt256.size) (hl : s.stack.length ≤ 1024)

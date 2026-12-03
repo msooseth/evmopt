@@ -142,7 +142,8 @@ end EnvOp
 /-- What a block can observe of the frame besides its stack. -/
 def EnvEq (σ σ' : State) : Prop :=
   σ.executionEnv = σ'.executionEnv ∧
-    (σ.accountMap σ.executionEnv.address).balance = (σ'.accountMap σ'.executionEnv.address).balance ∧
+    (σ.accountMap σ.executionEnv.address).balance = (σ'.accountMap
+        σ'.executionEnv.address).balance ∧
     σ.returnData = σ'.returnData
 
 theorem EnvOp.eval_congr {σ σ' : State} (h : EnvEq σ σ') (e : EnvOp) (l : List UInt256) :

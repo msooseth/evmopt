@@ -15,12 +15,12 @@ reference clones only; none of the clones are tracked in this repo.
   library, `Checks.lean` (axiom pins), `Tests/` (`#guard` regression tests) and `evmopt`.
 - `lake exe evmopt optimize <blocks.txt>` optimises gasol-format blocks (one per line);
   `lake exe evmopt verify "<original>" "<candidate>"` validates a claimed rewrite.
-- Trusted core: `Sound` (`Instr.exec_step`), `Lift`, `Norm` (`norm_eval`), `Mem`
-  (`EffBlock.run_spec`), `MemLift` (`EffBlock.check`, `EffBlock.srun_eq_run`), `MemTags`
-  (`EffBlock.check_sound_tags`), `EffOpt` (`EffBlock.optimize_sound`, headline
-  `EffBlock.optimize_spec`). `StackBlock.check` is `EffBlock.check` on base instructions.
-  Everything else (`Peephole`, `Rules`, `Search`, `Asm`, `Main`) is untrusted and only
-  proposes candidates.
+- Trusted core (proofs and the definitions they are about): `Instr`, `Decode`, `U256`, `Step`
+  (`Instr.exec_step`), `Term`, `Norm` (`norm_eval`), `EffRun` (`EffBlock.run_spec`), `EffLift`
+  (`EffBlock.srun_eq_run`), `EffCheck` (`EffBlock.check`, `check_sound_tags`, `check_spec`),
+  `Optimize` (`EffBlock.optimize_sound`, headline `EffBlock.optimize_spec`). `StackBlock.check`
+  is `EffBlock.check` on base instructions. Untrusted, only proposing candidates: `Rules`,
+  `Search`, `EffSearch`; frontend and reports: `Asm`, `SolcAsm`, `Diag`, `Main`.
 - Naming: stack-only blocks are `StackBlock` (instructions `Instr`), blocks with memory/storage
   effects are `EffBlock` (instructions `EffInstr`); each family's functions live in its type's
   namespace (`StackBlock.check`, `EffBlock.check`). Theorem suffixes: `_spec` concludes

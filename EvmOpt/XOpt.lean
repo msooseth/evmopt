@@ -175,7 +175,7 @@ theorem xtry_good {f : Fork} {ρ : Nat → List UInt8} {s0 s1 : State} {b : XBlo
   split
   · next hc =>
     simp only [Bool.and_eq_true] at hc
-    obtain ⟨s3, h3, e3, g3⟩ := xcheck_sound_asm ρ hρ hc.1 hl h2
+    obtain ⟨s3, h3, e3, g3⟩ := xcheck_sound_tags ρ hρ hc.1 hl h2
     exact ⟨s3, h3, by rw [e3, e2], by omega⟩
   · exact ⟨s2, h2, e2, g2⟩
 
@@ -315,7 +315,7 @@ theorem optimizeX_sound {f : Fork} {ρ : Nat → List UInt8} {b : XBlock} {s0 s1
 /-- **End-to-end guarantee.** With the assembled optimised block in the code at `pc`, the
     specification steps to the frame the assembled original reaches, except `pc`, with at
     least as much gas left. -/
-theorem optimizeX_steps {ρ : Nat → List UInt8} {b : XBlock} {s s1 : State} (hρ : TagsFit ρ)
+theorem optimizeX_spec {ρ : Nat → List UInt8} {b : XBlock} {s s1 : State} (hρ : TagsFit ρ)
     (hready : Ready s)
     (hcode : CodeAt s.executionEnv.code s.pc.toNat (xencode (assemble ρ (optimizeX s.fork b))))
     (hpc : s.pc.toNat + (xencode (assemble ρ (optimizeX s.fork b))).length < UInt256.size)
@@ -323,7 +323,7 @@ theorem optimizeX_steps {ρ : Nat → List UInt8} {b : XBlock} {s s1 : State} (h
     ∃ s2, Steps s s2 ∧ s2 = { s1 with gasAvailable := s2.gasAvailable, pc := s2.pc } ∧
       s1.gasAvailable ≤ s2.gasAvailable := by
   obtain ⟨s2, h2, heq, hg⟩ := optimizeX_sound hρ hl h
-  exact ⟨s2, xrun_sound _ s s2 hready hcode hpc h2, heq, hg⟩
+  exact ⟨s2, xrun_spec _ s s2 hready hcode hpc h2, heq, hg⟩
 
 
 /-- Why `xcheck` rejects, for reports. -/

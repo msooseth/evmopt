@@ -280,7 +280,7 @@ theorem xencode_cons (x : XInstr) (b : XBlock) : xencode (x :: b) = x.bytes ++ x
 
 /-- **Stage 8 headline (concrete).** If the code at `pc` is `b` and `xrun` succeeds, the
     specification executes `b` to exactly `xrun`'s final state. -/
-theorem xrun_sound (b : XBlock) : ∀ (s s' : State), Ready s →
+theorem xrun_spec (b : XBlock) : ∀ (s s' : State), Ready s →
     CodeAt s.executionEnv.code s.pc.toNat (xencode b) →
     s.pc.toNat + (xencode b).length < UInt256.size →
     xrun s.fork b s = some s' → Steps s s' := by

@@ -233,7 +233,7 @@ def blockPost (s : State) (b : Block) (stk' : List UInt256) : State :=
 /-- **Stage 1 headline.** If the code at `pc` is block `b`, there is enough gas for all of
     it, and the stack-level `run` succeeds, the specification executes `b` to the matching
     post-state. -/
-theorem run_sound (b : Block) : ∀ (s : State) (stk' : List UInt256), Ready s →
+theorem run_spec (b : Block) : ∀ (s : State) (stk' : List UInt256), Ready s →
     CodeAt s.executionEnv.code s.pc.toNat (encode b) →
     s.pc.toNat + (encode b).length < UInt256.size →
     cost s.fork b ≤ s.gasAvailable →

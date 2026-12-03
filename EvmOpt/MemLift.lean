@@ -501,7 +501,7 @@ def XInstr.isTag : XInstr → Bool
   | .tag _ => true
   | _ => false
 
-theorem xsrun_xrun (f : Fork) (s0 : State) : ∀ (b : XBlock) (X X' : XSState) (s : State),
+theorem xsrun_eq_xrun (f : Fork) (s0 : State) : ∀ (b : XBlock) (X X' : XSState) (s : State),
     (∀ x ∈ b, x.isTag = false) → XInv s0 X s → xsrun f b X = some X' →
     xrun f b s = XFinal s0 X' (s.pc + UInt256.ofNat (xencode b).length) := by
   intro b
@@ -714,7 +714,7 @@ theorem effRun_normE (σ0 : State) (stk0 : List UInt256) :
   | (m1, a1) :: E1, (m2, a2) :: E2, t, R, g, h => by
     simp only [normE, List.map_cons, List.cons.injEq, Prod.mk.injEq] at h
     obtain ⟨⟨rfl, ha⟩, hE⟩ := h
-    have hv : a1.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) = a2.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) := map_eval_of_norm ha
+    have hv : a1.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) = a2.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) := eval_eq_of_norm_eq ha
     simp only [effRun, hv]
     exact effRun_normE σ0 stk0 E1 E2 _ _ _ hE
 
@@ -726,7 +726,7 @@ theorem conc_eq_of_norm {ρ : Ctx} {S S' : SState} (hd : S'.d ≤ S.d) (hl : S.d
   have hdrop : ρ.stk.drop S'.d = (ρ.stk.drop S'.d).take (S.d - S'.d) ++ ρ.stk.drop S.d := by
     conv => lhs; rw [← List.take_append_drop (S.d - S'.d) (ρ.stk.drop S'.d)]
     rw [List.drop_drop]; congr 2; omega
-  rw [hdrop, ← hv, ← List.append_assoc, ← List.map_append, map_eval_of_norm hts]
+  rw [hdrop, ← hv, ← List.append_assoc, ← List.map_append, eval_eq_of_norm_eq hts]
 
 theorem XInv_init (s0 : State) (hl : s0.stack.length ≤ 1024) : XInv s0 XSState.init s0 := by
   refine ⟨⟨rfl, rfl, rfl⟩, rfl, fun t ht => by simp [XSState.init, SState.init] at ht,

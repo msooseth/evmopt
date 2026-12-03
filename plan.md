@@ -38,22 +38,22 @@ Lake project `EvmOpt` requiring `evm-semantics` (local path).
 - [done] `Instr` (PUSH0–32, DUPn, SWAPn, POP, `ArithOp`), `exec`, `run`, `cost`, `encode`.
 - [done] Decoding: code bytes at `pc` = `encode B` ⇒ `decodeAt` yields `B`'s instructions.
 - [done] `step_instr`: one instruction is one `Step`.
-- [done] `run_sound`: `run B s.stack = some stk'` + gas ⇒ `Steps s (blockPost s B stk')`.
+- [done] `run_spec`: `run B s.stack = some stk'` + gas ⇒ `Steps s (blockPost s B stk')`.
 - [todo] Differential test of `run` vs. iterated `stepF` on random blocks/stacks.
 
 ### 2. Symbolic lift (SFS) [done]
 - [done] `Term` (vars, consts, `app1/2/3`), symbolic stack `SState` (terms, input depth,
   stack-limit slack), `sstep`, `srun`, `lift`.
-- [done] `srun_run`: concrete `run` on `conc stk S` = `conc stk` of the symbolic result,
+- [done] `srun_eq_run`: concrete `run` on `conc stk S` = `conc stk` of the symbolic result,
   with exactly matching underflow/overflow conditions.
 
 ### 3. Trusted checker [done]
 - [done] `check f B B'`: normalised terms equal (padding the shallower side with vars),
   `d' ≤ d`, slack condition, `cost B' ≤ cost B`.
 - [done] `check_sound`: `check = true` ∧ `run B stk = some r` ⇒ `run B' stk = some r`;
-  composed with `run_sound` this is the guarantee above.
+  composed with `run_spec` this is the guarantee above.
 - [done] `optimizeWith`/`optimizeWith_steps` (stack-only end-to-end on `Steps`); removed once
-  unused, superseded by `optimizeX_steps` (Stage 8). `Checks.lean` pins axioms.
+  unused, superseded by `optimizeX_spec` (Stage 8). `Checks.lean` pins axioms.
 
 ### 4. Normaliser rules (each proven eval-preserving) [wip]
 gasol's SFS rules (`sfs_generator/gasol_optimization.py`), `X` = any term:
@@ -171,7 +171,7 @@ rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
 - [done] Concrete core (`Mem.lean`): `XInstr` = `Instr` + MLOAD MSTORE MSTORE8 SLOAD TLOAD
   TSTORE KECCAK256; `xrun` over the full frame `State`, each op updating exactly the fields
   of its `StepRunning` rule incl. dynamic gas (memory expansion, cold SLOAD surcharge, KECCAK
-  words) and pc; `xstep`/`xrun_sound`: `xrun b s = some s'` ⇒ `Steps s s'`.
+  words) and pc; `xstep`/`xrun_spec`: `xrun b s = some s'` ⇒ `Steps s s'`.
 - [done] SSTORE and TSTORE as ordered effects (`MemOp.exec` = `StepRunning.sstore`: net-metered
   gas, cold surcharge, refund counter, EIP-2200 sentry, static-context check). The sentry
   depends on the gas left, so `XSState.G` records the static gas spent before each effect,
@@ -184,14 +184,14 @@ rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
 - [done] Effect-preserving milestone (`MemLift.lean`): symbolic state = stack terms + ordered
   effect list (op, argument terms) + static gas; load/KECCAK results are `Term.eff i`.
   `effRun` replays the effects; each op factored into gas-free `apply` + `costAt`, so
-  `xsrun_xrun` (concrete run = symbolic prediction, exact failure conditions) needs no gas
+  `xsrun_eq_xrun` (concrete run = symbolic prediction, exact failure conditions) needs no gas
   formula: equal effect lists give equal effect gas. `xcheck` (same normalised effects,
-  stack result, depth/slack, ≤ static gas); `xcheck_sound`, `xcheck_steps` (end-to-end on
+  stack result, depth/slack, ≤ static gas); `xcheck_sound`, `xcheck_spec` (end-to-end on
   `Steps`).
 - [done] Candidate generation for effect blocks (`XOpt.lean`): per-segment `optimizeBlock`
   and `xgreedy` (effects emitted in order, CSE across them), both validated by `xcheck`;
-  `optimizeX_sound`, and `optimizeX_steps` (end-to-end on `Steps`, the headline). Frontend no longer cuts blocks at MLOAD MSTORE MSTORE8 SLOAD TLOAD
-  KECCAK256 (TSTORE still a barrier). Corpus (30 contracts): stack-op gas saved 7333 ->
+  `optimizeX_sound`, and `optimizeX_spec` (end-to-end on `Steps`, the headline). Frontend
+  no longer cuts blocks at MLOAD MSTORE MSTORE8 SLOAD TLOAD KECCAK256 (TSTORE still a barrier). Corpus (30 contracts): stack-op gas saved 7333 ->
   10462 (-3.6%), 32 s wall on 16 cores.
 - [todo] gasolcmp on effect blocks: `xcheck` for gasol's effect-preserving rewrites, and a
   concrete differential (random frames incl. memory/storage, `xrun`) for the rest, to
@@ -206,7 +206,7 @@ rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
 - [todo] Scheduler/search: keep effects in a legal order; emit loads/stores from the
   effect list.
 - [done] Assembler constants (`PUSH [tag]`, `PUSH #[$]`, `PUSH [$]`, `PUSH data`, …) as
-  opaque atoms (`XInstr.tag`, `Term.tag`); concrete core unchanged. `xcheck_sound_asm`: for
+  opaque atoms (`XInstr.tag`, `Term.tag`); concrete core unchanged. `xcheck_sound_tags`: for
   every assignment of PUSH1..32 values to tags, the assembled candidate matches the assembled
   original (via `xsrun_assemble`: lifting commutes with substitution). Schedulers use
   sentinel PUSH3s, validated against the real asm blocks.

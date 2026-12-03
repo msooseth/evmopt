@@ -205,7 +205,7 @@ theorem conc_subst (v : Nat → UInt256) (ρ : Ctx) (S : SState) :
 /-- **Soundness with assembler constants.** If `xcheck` accepts `b'` for `b` (tags as
     atoms), then for every tag assignment, the assembled `b'` reaches the frame the
     assembled `b` reaches, except `pc`, with at least as much gas. -/
-theorem xcheck_sound_asm {f : Fork} {b b' : XBlock} {s0 s1 : State} (ρ : Nat → List UInt8)
+theorem xcheck_sound_tags {f : Fork} {b b' : XBlock} {s0 s1 : State} (ρ : Nat → List UInt8)
     (hρ : ∀ k, 1 ≤ (ρ k).length ∧ (ρ k).length ≤ 32) (hc : xcheck f b b' = true)
     (hl : s0.stack.length ≤ 1024) (h : xrun f (assemble ρ b) s0 = some s1) :
     ∃ s2, xrun f (assemble ρ b') s0 = some s2 ∧
@@ -224,8 +224,8 @@ theorem xcheck_sound_asm {f : Fork} {b b' : XBlock} {s0 s1 : State} (ρ : Nat �
   unfold xlift at hX hX'
   rw [hX] at hA; rw [hX'] at hA'
   simp only [Option.map_some] at hA hA'
-  have h1 := xsrun_xrun f s0 _ _ _ s0 (assemble_noTags ρ b) (XInv_init s0 hl) hA
-  have h2 := xsrun_xrun f s0 _ _ _ s0 (assemble_noTags ρ b') (XInv_init s0 hl) hA'
+  have h1 := xsrun_eq_xrun f s0 _ _ _ s0 (assemble_noTags ρ b) (XInv_init s0 hl) hA
+  have h2 := xsrun_eq_xrun f s0 _ _ _ s0 (assemble_noTags ρ b') (XInv_init s0 hl) hA'
   rw [h1] at h
   -- the effect replays agree: same ops, argument values agree under the tag values
   have hops : (X.subst (tagVal ρ)).E.map (·.1) = (X'.subst (tagVal ρ)).E.map (·.1) := by
@@ -242,7 +242,7 @@ theorem xcheck_sound_asm {f : Fork} {b b' : XBlock} {s0 s1 : State} (ρ : Nat �
     rw [List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2] at hi
     simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hi
     simp only [XSState.subst, List.getElem_map, List.map_map]
-    have := map_eval_of_norm (ρ := ⟨s0, s0.stack, R', tagVal ρ⟩) hi.2
+    have := eval_eq_of_norm_eq (ρ := ⟨s0, s0.stack, R', tagVal ρ⟩) hi.2
     simp only [Function.comp_def, Term.eval_subst]
     exact this
   have hr : effRun s0 s0.stack (X'.subst (tagVal ρ)).E s0 [] 0 =
@@ -293,13 +293,13 @@ theorem xcheck_sound {f : Fork} {b b' : XBlock} {s0 s1 : State} (hc : xcheck f b
   let ρ0 : Nat → List UInt8 := fun _ => [0]
   have hρ : ∀ k, 1 ≤ (ρ0 k).length ∧ (ρ0 k).length ≤ 32 := fun _ => by simp [ρ0]
   rw [← assemble_id ρ0 b hnt] at h
-  have := xcheck_sound_asm ρ0 hρ hc hl h
+  have := xcheck_sound_tags ρ0 hρ hc hl h
   rwa [assemble_id ρ0 b' hnt'] at this
 
 /-- **End-to-end guarantee for effect blocks.** With the accepted candidate `b'` in the
     code, the specification steps to the frame the original `b` would reach, except `pc`,
     with at least as much gas left. -/
-theorem xcheck_steps {b b' : XBlock} {s s1 : State} (hc : xcheck s.fork b b' = true)
+theorem xcheck_spec {b b' : XBlock} {s s1 : State} (hc : xcheck s.fork b b' = true)
     (hnt : ∀ x ∈ b, x.isTag = false) (hnt' : ∀ x ∈ b', x.isTag = false)
     (hready : Ready s) (hcode : CodeAt s.executionEnv.code s.pc.toNat (xencode b'))
     (hpc : s.pc.toNat + (xencode b').length < UInt256.size) (hl : s.stack.length ≤ 1024)
@@ -307,6 +307,6 @@ theorem xcheck_steps {b b' : XBlock} {s s1 : State} (hc : xcheck s.fork b b' = t
     ∃ s2, Steps s s2 ∧ s2 = { s1 with gasAvailable := s2.gasAvailable, pc := s2.pc } ∧
       s1.gasAvailable ≤ s2.gasAvailable := by
   obtain ⟨s2, h2, heq, hg⟩ := xcheck_sound hc hnt hnt' hl h
-  exact ⟨s2, xrun_sound b' s s2 hready hcode hpc h2, heq, hg⟩
+  exact ⟨s2, xrun_spec b' s s2 hready hcode hpc h2, heq, hg⟩
 
 end EvmOpt

@@ -17,16 +17,16 @@ def check (f : Fork) (b b' : Block) : Bool :=
 theorem conc_init (ρ : Ctx) : conc ρ SState.init = ρ.stk := by
   simp [conc, SState.init]
 
-theorem run_lift {f : Fork} {σ : State} {b : Block} {stk : List UInt256} (hl : stk.length ≤ 1024) :
+theorem run_eq_lift {f : Fork} {σ : State} {b : Block} {stk : List UInt256} (hl : stk.length ≤ 1024) :
     run f σ b stk = match lift f b with
       | none => none
       | some S => if S.d ≤ stk.length ∧ (stk.length : Int) - S.d ≤ S.slack
                   then some (conc ⟨σ, stk, [], fun _ => 0⟩ S) else none := by
-  have := srun_run f ⟨σ, stk, [], fun _ => 0⟩ b SState.init (by simp [SState.init])
+  have := srun_eq_run f ⟨σ, stk, [], fun _ => 0⟩ b SState.init (by simp [SState.init])
     (by simp [SState.init]; omega)
   rwa [conc_init] at this
 
-theorem map_eval_of_norm {ρ : Ctx} {l1 l2 : List Term}
+theorem eval_eq_of_norm_eq {ρ : Ctx} {l1 l2 : List Term}
     (h : l1.map norm = l2.map norm) : l1.map (·.eval ρ) = l2.map (·.eval ρ) := by
   have e : ∀ l : List Term, l.map (·.eval ρ) = (l.map norm).map (·.eval ρ) := by
     intro l; simp [norm_eval]
@@ -40,14 +40,14 @@ theorem check_sound {f : Fork} {σ : State} {b b' : Block} {stk r : List UInt256
   next S S' hS hS' =>
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
   obtain ⟨⟨⟨hd, hsl⟩, hcost⟩, hts⟩ := hc
-  rw [run_lift hl, hS] at hr
+  rw [run_eq_lift hl, hS] at hr
   simp only at hr
   split at hr <;> try contradiction
   next hcond =>
   simp only [Option.some.injEq] at hr
   subst hr
   refine ⟨?_, hcost⟩
-  rw [run_lift hl, hS']
+  rw [run_eq_lift hl, hS']
   simp only
   rw [if_pos ⟨by omega, by omega⟩]
   congr 1
@@ -56,6 +56,6 @@ theorem check_sound {f : Fork} {σ : State} {b b' : Block} {stk r : List UInt256
   have hdrop : stk.drop S'.d = (stk.drop S'.d).take (S.d - S'.d) ++ stk.drop S.d := by
     conv => lhs; rw [← List.take_append_drop (S.d - S'.d) (stk.drop S'.d)]
     rw [List.drop_drop]; congr 2; omega
-  rw [hdrop, ← hv, ← List.append_assoc, ← List.map_append, map_eval_of_norm (ρ := ⟨σ, stk, [], fun _ => 0⟩) hts]
+  rw [hdrop, ← hv, ← List.append_assoc, ← List.map_append, eval_eq_of_norm_eq (ρ := ⟨σ, stk, [], fun _ => 0⟩) hts]
 
 end EvmOpt

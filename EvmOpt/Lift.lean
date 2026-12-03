@@ -120,7 +120,7 @@ theorem exec_none_of_not_static {f : Fork} {σ : State} {i : Instr} {l : List UI
 
 /-- **Lift correctness.** Running `b` concretely on `conc ρ S` is exactly the symbolic
     result, under exactly the depth/slack conditions computed by `srun`. -/
-theorem srun_run (f : Fork) (ρ : Ctx) : ∀ (b : Block) (S : SState),
+theorem srun_eq_run (f : Fork) (ρ : Ctx) : ∀ (b : Block) (S : SState),
     S.d ≤ ρ.stk.length → (ρ.stk.length : Int) - S.d ≤ S.slack →
     run f ρ.σ b (conc ρ S) =
       match srun f b S with

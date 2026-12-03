@@ -98,16 +98,16 @@ PUSH0 is used only from Shanghai on).
 
 ## Comparing with gasol
 
-The 28 contracts of gasol's corpus that gasol finishes (24426 blocks); evmopt at 9ca37f4, gasol
+The 28 contracts of gasol's corpus that gasol finishes (24426 blocks); evmopt at 5e4203b, gasol
 at ff5efe78. Gas and bytes are measured by evmopt on both outputs; gasol's count only the rewrites
 our checker validates.
 
 | | evmopt | gasol |
 |---|---:|---:|
-| total time, sum over contracts | 1433 s | 12190 s |
-| per-contract time, median / max | 54 s / 102 s | 466 s / 874 s |
-| gas saved | 18237 | 12090 |
-| bytes saved | 5065 | 4156 |
+| total time, sum over contracts | 2222 s | 12190 s |
+| per-contract time, median / max | 79 s / 147 s | 466 s / 874 s |
+| gas saved | 21966 | 12389 |
+| bytes saved | 6233 | 4127 |
 
 Per contract: [`benchmark-details.md`](benchmark-details.md); to reproduce, see [`HOWTO-compare.md`](HOWTO-compare.md).
 

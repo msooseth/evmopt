@@ -21,6 +21,11 @@ Markers: `[todo]`, `[wip]`, `[done]`.
 - **Guarantee (per block `B` rewritten to `B'`):** from any state with ≤ 1024 stack items
   where `B` runs to its end without an exception, `B'` also runs to its end and reaches
   the same state, except `pc`, code, and more-or-equal remaining gas.
+- **Storage access list up to membership:** effect-changing rewrites drop SLOADs whose slot is
+  already warm, so the final `substate.accessedStorageKeys` may lack duplicates the original
+  run would add. The guarantee for effect blocks is the frame equality above except that
+  list, which must have the same members (evm-semantics reads it only via
+  `isWarmStorageKey`). Memory and KECCAK rewrites alone keep exact equality.
 - **Not preserved:** behaviour from states where `B` throws (underflow, OOG, stack
   overflow). solc code has statically known stack heights so underflow is unreachable;
   OOG differing is inherent to using less gas. Same stance as gasol.

@@ -28,26 +28,26 @@ def verifyPair (f : Fork) (a b : String) : IO UInt32 := do
     if max (maxTermSize x) (maxTermSize y) > termSizeLimit then
       IO.println s!"not checked: a symbolic term exceeds {termSizeLimit} nodes"
       return 2
-    let ok := xcheck f x y
+    let ok := EffBlock.check f x y
     if ok then
-      IO.println s!"verified: equivalent, gas {xcost f x} -> {xcost f y}"
+      IO.println s!"verified: equivalent, gas {EffBlock.cost f x} -> {EffBlock.cost f y}"
       return 0
-    IO.println s!"rejected: {xcheckReason f x y}"
+    IO.println s!"rejected: {EffBlock.checkReason f x y}"
     let hasTag := (x ++ y).any (· matches .tag _)
     -- show only the inputs the original reads and the outputs it produces
-    let (din, dout) := ((xlift f x).map fun X => (X.S.d, X.S.ts.length)).getD (4, 4)
+    let (din, dout) := ((EffBlock.lift f x).map fun X => (X.S.d, X.S.ts.length)).getD (4, 4)
     let shw := fun (n : Nat) (l : List UInt256) =>
       "[" ++ ", ".intercalate ((l.take n).map hexWord) ++ "]"
-    match x.mapM XInstr.base?, y.mapM XInstr.base? with
+    match x.mapM EffInstr.base?, y.mapM EffInstr.base? with
     | some bx, some by_ =>
-      match counterexample f bx by_ with
+      match StackBlock.counterexample f bx by_ with
       | some (stk, r, r') =>
         IO.println s!"  counterexample: input stack (top first) {shw din stk}"
         IO.println s!"    original  -> {shw dout r}"
         IO.println s!"    candidate -> {(r'.map (shw dout)).getD "fails"}"
       | none => IO.println "  (no concrete counterexample found)"
     | _, _ =>
-      match (if hasTag then none else xcounterexample f x y) with
+      match (if hasTag then none else EffBlock.counterexample f x y) with
       | some (what, stk) =>
         IO.println s!"  counterexample: input stack (top first) {shw din stk}: {what} differs"
       | none => IO.println "  (no concrete counterexample found)"
@@ -61,12 +61,12 @@ def loadJson (path : String) : IO Lean.Json := do
   | .ok j => return j
   | .error e => throw (IO.userError s!"{path}: {e}")
 
-def showBlock (b : Block) : String := " ".intercalate (b.map Instr.show)
-def showX (b : XBlock) : String := " ".intercalate (b.map XInstr.show)
+def showBlock (b : StackBlock) : String := " ".intercalate (b.map Instr.show)
+def showX (b : EffBlock) : String := " ".intercalate (b.map EffInstr.show)
 
 def sameItems (a b : List Item) : Bool := a.map Item.show == b.map Item.show
 
-/-- gasol's runs where `xcheck` validates them, the original's elsewhere; the whole original
+/-- gasol's runs where `EffBlock.check` validates them, the original's elsewhere; the whole original
     if the barriers differ. -/
 def validRuns (f : Fork) (xo xg : List Item) : List (List Item) :=
   let ro := runs xo; let rg := runs xg
@@ -74,7 +74,7 @@ def validRuns (f : Fork) (xo xg : List Item) : List (List Item) :=
     | .inl a, .inl b =>
       let ok := sameItems a b || match tagItems [] a with
         | some (x, t) => match tagItems t b with
-          | some (y, _) => xcheck f x y
+          | some (y, _) => EffBlock.check f x y
           | none => false
         | none => false
       some (if ok then b else a)
@@ -112,31 +112,31 @@ def gasolCmp (f : Fork) (orig opt : String) (verbose : Bool) : IO Unit := do
             if let (.inl a, .inl b) := (a, b) then
               if let (some (x, t)) := tagItems [] a then
                 if let some (y, _) := tagItems t b then
-                  if !sameItems a b && !xcheck f x y then
-                    IO.println s!"[run rejected] {xcheckReason f x y}"
+                  if !sameItems a b && !EffBlock.check f x y then
+                    IO.println s!"[run rejected] {EffBlock.checkReason f x y}"
         mGas := (mGas.1 + itemsCost f xo, mGas.2.1 + itemsCost f xg,
           mGas.2.2 + (xv.map (itemsCost f)).sum)
         mSize := (mSize.1 + itemsSize xo, mSize.2.1 + itemsSize xg,
           mSize.2.2 + (xv.map itemsSize).sum)
         match stackOnly (body xo), stackOnly (body xg) with
         | some b, some b' =>
-          let ours := optimizeX f (b.map .base)
-          let gasolOk := b == b' || check f b b'
-          let cg := if gasolOk then cost f b' else cost f b
-          gOrig := gOrig + cost f b; gGasol := gGasol + cg; gOurs := gOurs + xcost f ours
-          if xcost f ours < cg then oursBetter := oursBetter + 1
-          else if cg < xcost f ours then
+          let ours := EffBlock.optimize f (b.map .base)
+          let gasolOk := b == b' || StackBlock.check f b b'
+          let cg := if gasolOk then StackBlock.cost f b' else StackBlock.cost f b
+          gOrig := gOrig + StackBlock.cost f b; gGasol := gGasol + cg; gOurs := gOurs + EffBlock.cost f ours
+          if EffBlock.cost f ours < cg then oursBetter := oursBetter + 1
+          else if cg < EffBlock.cost f ours then
             gasolBetter := gasolBetter + 1
             if verbose then
               IO.println s!"[gasol better] {showBlock b}\n  gasol: {showBlock b'}\n  ours:  {showX ours}"
           if b == b' then nSame := nSame + 1
-          else if check f b b' then
-            nOk := nOk + 1; gasBefore := gasBefore + cost f b; gasAfter := gasAfter + cost f b'
+          else if StackBlock.check f b b' then
+            nOk := nOk + 1; gasBefore := gasBefore + StackBlock.cost f b; gasAfter := gasAfter + StackBlock.cost f b'
           else
             nRej := nRej + 1
-            let cex := counterexample f b b'
+            let cex := StackBlock.counterexample f b b'
             if cex.isSome then nBug := nBug + 1
-            IO.println s!"[{if cex.isSome then "WRONG" else "unvalidated"}] {checkReason f b b'}"
+            IO.println s!"[{if cex.isSome then "WRONG" else "unvalidated"}] {StackBlock.checkReason f b b'}"
             IO.println s!"  orig:  {showBlock b}"
             IO.println s!"  gasol: {showBlock b'}"
             if let some (stk, r, r') := cex then
@@ -148,8 +148,8 @@ def gasolCmp (f : Fork) (orig opt : String) (verbose : Bool) : IO Unit := do
           | some b, some b' =>
             nEff := nEff + 1
             if b == b' then nEffSame := nEffSame + 1
-            else if xcheck f b b' then nEffOk := nEffOk + 1
-            else match xcounterexample f b b' with
+            else if EffBlock.check f b b' then nEffOk := nEffOk + 1
+            else match EffBlock.counterexample f b b' with
               | some (what, stk) =>
                 nEffBad := nEffBad + 1
                 IO.println s!"[WRONG effect block: {what}] input top {stk}"

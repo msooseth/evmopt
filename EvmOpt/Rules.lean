@@ -1,6 +1,6 @@
 import EvmOpt.Peephole
 
-/-! Untrusted peephole proposals. Every proposal is re-validated by `check` in `pass`. -/
+/-! Untrusted peephole proposals. Every proposal is re-validated by `StackBlock.check` in `pass`. -/
 
 namespace EvmOpt
 open EvmSemantics EvmSemantics.EVM
@@ -63,7 +63,7 @@ def selfResult (o : ArithOp) : Option (Option Nat) :=
   | .EQ => some (some 1)
   | _ => none
 
-def ruleRaw (f : Fork) (b : Block) : Option (Nat × Block) :=
+def ruleRaw (f : Fork) (b : StackBlock) : Option (Nat × StackBlock) :=
   match b with
   | .swap n :: .swap m :: _ => if n = m then some (2, []) else none
   | .dup _ :: .pop :: _ => some (2, [])
@@ -105,7 +105,7 @@ def ruleRaw (f : Fork) (b : Block) : Option (Nat × Block) :=
     | none => none
   | _ => none
 
-def pushMin (f : Fork) (b : Block) : Option (Nat × Block) :=
+def pushMin (f : Fork) (b : StackBlock) : Option (Nat × StackBlock) :=
   match b with
   | .push bs :: _ =>
     match pushedVal (.push bs) with
@@ -113,22 +113,22 @@ def pushMin (f : Fork) (b : Block) : Option (Nat × Block) :=
     | none => none
   | _ => none
 
-def blockSize (b : Block) : Nat := (encode b).length
+def StackBlock.size (b : StackBlock) : Nat := (StackBlock.encode b).length
 
 /-- At most one extra byte per 3 gas saved: solc uses e.g. `PUSH 0 NOT` deliberately for
     size, and folding it into a PUSH32 would cost far more in deployment than it saves. -/
-def sizeOk (f : Fork) (old new : Block) : Bool :=
-  blockSize new ≤ blockSize old + (cost f old - cost f new) / 3
+def sizeOk (f : Fork) (old new : StackBlock) : Bool :=
+  StackBlock.size new ≤ StackBlock.size old + (StackBlock.cost f old - StackBlock.cost f new) / 3
 
-def rule (f : Fork) (b : Block) : Option (Nat × Block) :=
-  let ok := fun (kw : Nat × Block) => sizeOk f (b.take kw.1) kw.2
+def rule (f : Fork) (b : StackBlock) : Option (Nat × StackBlock) :=
+  let ok := fun (kw : Nat × StackBlock) => sizeOk f (b.take kw.1) kw.2
   ((ruleRaw f b).filter ok).orElse fun _ => (pushMin f b).filter ok
 
-def peephole (f : Fork) (b : Block) : Block := passes f rule (2 * b.length + 2) b
+def peephole (f : Fork) (b : StackBlock) : StackBlock := passes f rule (2 * b.length + 2) b
 
-theorem peephole_sound (f : Fork) (σ : State) (b : Block) {stk r : List UInt256}
-    (hl : stk.length ≤ 1024) (h : run f σ b stk = some r) :
-    run f σ (peephole f b) stk = some r ∧ cost f (peephole f b) ≤ cost f b :=
+theorem peephole_sound (f : Fork) (σ : State) (b : StackBlock) {stk r : List UInt256}
+    (hl : stk.length ≤ 1024) (h : StackBlock.run f σ b stk = some r) :
+    StackBlock.run f σ (peephole f b) stk = some r ∧ StackBlock.cost f (peephole f b) ≤ StackBlock.cost f b :=
   passes_sound f σ rule _ b hl h
 
 end EvmOpt

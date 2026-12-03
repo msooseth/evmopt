@@ -1,6 +1,6 @@
 import Lean.Data.Json
 import EvmOpt.Asm
-import EvmOpt.XOpt
+import EvmOpt.EffOpt
 
 namespace EvmOpt
 open Lean EvmSemantics EvmSemantics.EVM
@@ -19,7 +19,7 @@ def solcItem (f : Fork) (j : Json) : Item :=
       else .other s!"PUSH {value.getD ""}"
     | none => .other s!"PUSH {value.getD ""}"
   else if name = "PUSH0" then .ins (.base (.push []))
-  else match xopName? name, value with
+  else match effOpName? name, value with
     | some i, none => .ins i
     | _, some v => if name.startsWith "PUSH" then .ptag s!"{name} {v}" else .other s!"{name} {v}"
     | _, none => if name.startsWith "PUSH" then .ptag name else .other name
@@ -61,10 +61,10 @@ def splitBlocks (items : List Item) : List (List Item) :=
   let (done, cur) := items.foldl step ([], [])
   (if cur.isEmpty then done else cur.reverse :: done).reverse
 
-def stackOnly (b : List Item) : Option Block :=
+def stackOnly (b : List Item) : Option StackBlock :=
   b.mapM fun | .ins (.base i) => some i | _ => none
 
-def effectBlock (b : List Item) : Option XBlock :=
+def effectBlock (b : List Item) : Option EffBlock :=
   b.mapM fun | .ins x => some x | _ => none
 
 /-- Strip a leading tag/JUMPDEST and trailing jump/halt so the stack-only body remains. -/
@@ -72,15 +72,15 @@ def body (b : List Item) : List Item :=
   let b := b.dropWhile fun | .other s => startsBlock s | _ => false
   (b.reverse.dropWhile fun | .other s => endsBlock s | .ptag _ => true | _ => false).reverse
 
-/-- Why `check` rejected, for the report. -/
-def checkReason (f : Fork) (b b' : Block) : String :=
-  match lift f b, lift f b' with
+/-- Why `StackBlock.check` rejected, for the report. -/
+def StackBlock.checkReason (f : Fork) (b b' : StackBlock) : String :=
+  match StackBlock.lift f b, StackBlock.lift f b' with
   | none, _ => "original not liftable"
   | _, none => "candidate not liftable"
   | some S, some S' =>
     if S'.d > S.d then s!"candidate reads deeper ({S'.d} > {S.d})"
     else if S.slack + ((S.d : Int) - S'.d) > S'.slack then "candidate needs more stack room"
-    else if cost f b' > cost f b then s!"candidate costs more ({cost f b'} > {cost f b})"
+    else if StackBlock.cost f b' > StackBlock.cost f b then s!"candidate costs more ({StackBlock.cost f b'} > {StackBlock.cost f b})"
     else "terms differ after normalisation"
 
 def mix (x : UInt64) : UInt64 :=
@@ -102,12 +102,12 @@ def randStack (seed : UInt64) (n : Nat) : List UInt256 :=
   (List.range n).map fun i => randWord (mix (seed + UInt64.ofNat (i * 7919 + 1)))
 
 /-- A concrete input on which `b` succeeds but `b'` does not produce the same stack. -/
-def counterexample (f : Fork) (b b' : Block) (tries : Nat := 300) :
+def StackBlock.counterexample (f : Fork) (b b' : StackBlock) (tries : Nat := 300) :
     Option (List UInt256 × List UInt256 × Option (List UInt256)) :=
   (List.range tries).findSome? fun t =>
     let stk := randStack (UInt64.ofNat (t * 104729 + 17)) 40
-    match run f default b stk with
-    | some r => if run f default b' stk = some r then none else some (stk, r, run f default b' stk)
+    match StackBlock.run f default b stk with
+    | some r => if StackBlock.run f default b' stk = some r then none else some (stk, r, StackBlock.run f default b' stk)
     | none => none
 
 
@@ -134,13 +134,13 @@ def frameDiff (s1 s2 : State) : Option String :=
   else none
 
 /-- A random frame on which `b` runs but `b'` ends differently. -/
-def xcounterexample (f : Fork) (b b' : XBlock) (tries : Nat := 200) :
+def EffBlock.counterexample (f : Fork) (b b' : EffBlock) (tries : Nat := 200) :
     Option (String × List UInt256) :=
   (List.range tries).findSome? fun t =>
     let s := randFrame f (UInt64.ofNat (t * 104729 + 17))
-    match xrun f b s with
+    match EffBlock.run f b s with
     | some s1 =>
-      match xrun f b' s with
+      match EffBlock.run f b' s with
       | some s2 => (frameDiff s1 s2).map fun d => (d, s.stack.take 6)
       | none => some ("candidate fails", s.stack.take 6)
     | none => none

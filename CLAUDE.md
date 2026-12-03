@@ -15,12 +15,16 @@ reference clones only; none of the clones are tracked in this repo.
   library, `Checks.lean` (axiom pins), `Tests/` (`#guard` regression tests) and `evmopt`.
 - `lake exe evmopt optimize <blocks.txt>` optimises gasol-format blocks (one per line);
   `lake exe evmopt verify "<original>" "<candidate>"` validates a claimed rewrite.
-- Trusted core: `Sound` (`run_spec`), `Lift` (`srun_eq_run`), `Norm` (`norm_eval`), `Check`
-  (`check_sound`), `Peephole` (`pass_sound`), `Mem` (`xrun_spec`), `MemTags`
-  (`xcheck_sound_tags`), `XOpt` (`optimizeX_sound`, headline `optimizeX_spec`). Everything else
-  (`Rules`, `Asm`, `Main`) is untrusted and only proposes candidates.
-- Theorem suffixes: `_spec` concludes `Steps` in evm-semantics; `_sound` concludes same result,
-  no more gas, at block level (`run`/`xrun`); `_eq_` names an equality.
+- Trusted core: `Sound` (`StackBlock.run_spec`), `Lift` (`StackBlock.srun_eq_run`), `Norm`
+  (`norm_eval`), `Check` (`StackBlock.check_sound`), `Peephole` (`pass_sound`), `Mem`
+  (`EffBlock.run_spec`), `MemTags` (`EffBlock.check_sound_tags`), `EffOpt`
+  (`EffBlock.optimize_sound`, headline `EffBlock.optimize_spec`). Everything else (`Rules`,
+  `Asm`, `Main`) is untrusted and only proposes candidates.
+- Naming: stack-only blocks are `StackBlock` (instructions `Instr`), blocks with memory/storage
+  effects are `EffBlock` (instructions `EffInstr`); each family's functions live in its type's
+  namespace (`StackBlock.check`, `EffBlock.check`). Theorem suffixes: `_spec` concludes
+  `Steps` in evm-semantics; `_sound` concludes same result, no more gas, at block level
+  (`StackBlock.run`/`EffBlock.run`); `_eq_` names an equality.
 - No `sorry`, no new axioms: trusted theorems must print only
   `[propext, Classical.choice, Quot.sound]` under `#print axioms`.
 

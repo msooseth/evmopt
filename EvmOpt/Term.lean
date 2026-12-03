@@ -126,15 +126,15 @@ def Instr.sym : Instr → List Term → List Term
   | .op o, ts => mkApp o ts :: ts.drop o.arity
   | .env e, ts => mkEnv e ts :: ts.drop e.arity
 
-def sstep (i : Instr) (S : SState) : SState :=
+def Instr.sstep (i : Instr) (S : SState) : SState :=
   let S1 := ensure i.need S
   let ts := i.sym S1.ts
   ⟨ts, S1.d, min S1.slack (1024 - ts.length)⟩
 
-def srun (f : Fork) : Block → SState → Option SState
+def StackBlock.srun (f : Fork) : StackBlock → SState → Option SState
   | [], S => some S
-  | i :: b, S => if i.static f then srun f b (sstep i S) else none
+  | i :: b, S => if i.static f then StackBlock.srun f b (Instr.sstep i S) else none
 
-def lift (f : Fork) (b : Block) : Option SState := srun f b SState.init
+def StackBlock.lift (f : Fork) (b : StackBlock) : Option SState := StackBlock.srun f b SState.init
 
 end EvmOpt

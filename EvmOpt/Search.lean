@@ -3,7 +3,7 @@ import Std.Data.HashMap
 import Std.Data.TreeMap
 
 /-! Untrusted superoptimizing search: cheapest stack program reaching the block's SFS.
-    Results are only used through `check`. -/
+    Results are only used through `StackBlock.check`. -/
 
 namespace EvmOpt
 open EvmSemantics EvmSemantics.EVM
@@ -23,7 +23,7 @@ def Term.op? : Term → Option ArithOp
 /-- Search state: symbolic stack with normalised terms. -/
 def normState (S : SState) : SState := { S with ts := S.ts.map norm }
 
-/-- `S'` already denotes the target `S` (same test as `check`, minus gas). -/
+/-- `S'` already denotes the target `S` (same test as `StackBlock.check`, minus gas). -/
 def reaches (S S' : SState) : Bool :=
   decide (S'.d ≤ S.d) && decide (S.slack + ((S.d : Int) - S'.d) ≤ S'.slack) &&
   (S.ts.map norm == (S'.ts ++ vars S'.d (S.d - S'.d)).map norm)
@@ -32,8 +32,8 @@ structure SearchCfg where
   maxNodes : Nat := 5000
   maxLen : Nat := 10
 
-def search (f : Fork) (b : Block) (cfg : SearchCfg := {}) : Option Block := Id.run do
-  let some S := lift f b | return none
+def StackBlock.search (f : Fork) (b : StackBlock) (cfg : SearchCfg := {}) : Option StackBlock := Id.run do
+  let some S := StackBlock.lift f b | return none
   let target := S.ts.map norm
   let subs : Std.HashMap Term Unit :=
     (target.flatMap Term.subterms).foldl (fun m t => m.insert t ()) {}
@@ -42,8 +42,8 @@ def search (f : Fork) (b : Block) (cfg : SearchCfg := {}) : Option Block := Id.r
   let envs := ((target.flatMap Term.subterms).filterMap fun
     | .env0 e | .env1 e _ => some e | _ => none).eraseDups
   let pushes := (consts.eraseDups.map (pushOf f)).filter (·.static f)
-  let budget := cost f b
-  let sizeBudget := blockSize b
+  let budget := StackBlock.cost f b
+  let sizeBudget := StackBlock.size b
   let moves (T : SState) : List Instr :=
     let avail := T.ts.length + (S.d - T.d)
     ((List.range 16).filterMap fun n =>
@@ -71,13 +71,13 @@ def search (f : Fork) (b : Block) (cfg : SearchCfg := {}) : Option Block := Id.r
       nodes := nodes + 1
       if reaches S T then
         let cand := prog.reverse
-        return if cost f cand < budget && sizeOk f b cand then some cand else none
+        return if StackBlock.cost f cand < budget && sizeOk f b cand then some cand else none
       if prog.length ≥ cfg.maxLen then continue
       for i in moves T do
         let g' := g + i.cost f
         let sz' := sz + i.size
         if g' ≥ budget || sz' > sizeBudget + (budget - g') / 3 then continue
-        let T' := normState (sstep i T)
+        let T' := normState (Instr.sstep i T)
         if T'.d > S.d || !useful i T' then continue
         let key := (T'.ts, T'.d)
         if (seen.get? key).any (· ≤ g') then continue
@@ -102,13 +102,13 @@ def dupAt (p : Nat) : Option Instr := if h : p < 16 then some (.dup ⟨p, h⟩) 
 def swapAt (p : Nat) : Option Instr :=
   if h : 1 ≤ p ∧ p ≤ 16 then some (.swap ⟨p - 1, by omega⟩) else none
 
-def score (f : Fork) (b : Block) : Nat := cost f b + 3 * blockSize b
+def StackBlock.score (f : Fork) (b : StackBlock) : Nat := StackBlock.cost f b + 3 * StackBlock.size b
 
 /-- Cheapest way (gas + 3·bytes) to materialise constant `v`; solc uses the same tricks. -/
-def constRecipe (f : Fork) (v : UInt256) : Block := Id.run do
+def constRecipe (f : Fork) (v : UInt256) : StackBlock := Id.run do
   let n := v.toNat
   let p1 (k : Nat) : Instr := pushOf f (UInt256.ofNat k)
-  let mut cands : List Block := [[pushOf f v]]
+  let mut cands : List StackBlock := [[pushOf f v]]
   if n = UInt256.size - 1 then cands := [pushOf f (UInt256.ofNat 0), .op .NOT] :: cands
   cands := [p1 (UInt256.size - 1 - n), .op .NOT] :: cands
   for k in [8:256:8] do
@@ -117,7 +117,7 @@ def constRecipe (f : Fork) (v : UInt256) : Block := Id.run do
   for s in [8:256:8] do
     if n % 2 ^ s = 0 && 0 < n then
       cands := [p1 (n / 2 ^ s), p1 s, .op .SHL] :: cands
-  return cands.foldl (fun best c => if score f c < score f best then c else best) [pushOf f v]
+  return cands.foldl (fun best c => if StackBlock.score f c < StackBlock.score f best then c else best) [pushOf f v]
 
 /-- Remaining uses of each term (goal occurrences + uses as an operand). -/
 abbrev Demand := Std.HashMap Term Nat
@@ -139,7 +139,7 @@ partial def emit (f : Fork) (t : Term) (cur : List Term) (d : Demand) (mode : EM
   let lastUse := d.get t == 0 && countIn t cur == 1
   -- a constant no dearer than a DUP is pushed afresh rather than fetched from the stack
   let cheapConst := match t with
-    | .const v => cost f (constRecipe f v) ≤ 3 && blockSize (constRecipe f v) ≤ 2
+    | .const v => StackBlock.cost f (constRecipe f v) ≤ 3 && StackBlock.size (constRecipe f v) ≤ 2
     | _ => false
   match (if cheapConst && !(lastUse && cur.head? == some t) then none else cur.idxOf? t) with
   | some 0 =>
@@ -161,7 +161,7 @@ partial def emit (f : Fork) (t : Term) (cur : List Term) (d : Demand) (mode : EM
     match t with
     | .const v =>
       let r := constRecipe f v
-      if cost f r > 3 then some (keep (t :: cur) r d) else some (t :: cur, r, d)
+      if StackBlock.cost f r > 3 then some (keep (t :: cur) r d) else some (t :: cur, r, d)
     | .var _ => none
     | _ => do
       let i ← t.instr
@@ -171,7 +171,7 @@ partial def emit (f : Fork) (t : Term) (cur : List Term) (d : Demand) (mode : EM
         let (c', p', dd') ← emit f a c dd m
         return (c', pr ++ p', dd', false)) (cur, [], d, true)
       let best := match go t.args, (if comm then go t.args.reverse else none) with
-        | some x, some y => if cost f y.2.1 < cost f x.2.1 then some y else some x
+        | some x, some y => if StackBlock.cost f y.2.1 < StackBlock.cost f x.2.1 then some y else some x
         | some x, none => some x
         | none, y => y
       let (cur', prog, d', _) ← best
@@ -245,8 +245,8 @@ partial def preclean (cur : List Term) (d : Demand) (fuel : Nat := 64) : List Te
   | [] => ([], [])
 
 /-- Greedy lowering of the block's normalised SFS. -/
-def greedyWith (pre bottom reserve : Bool) (f : Fork) (b : Block) : Option Block := do
-  let S ← lift f b
+def StackBlock.greedyWith (pre bottom reserve : Bool) (f : Fork) (b : StackBlock) : Option StackBlock := do
+  let S ← StackBlock.lift f b
   let goal := S.ts.map norm
   let init := (List.range S.d).map Term.var
   let distinct := (goal.flatMap Term.subterms).eraseDups
@@ -264,16 +264,16 @@ def greedyWith (pre bottom reserve : Bool) (f : Fork) (b : Block) : Option Block
   let fix ← shuffle cur goal
   return pre0 ++ prog ++ fix
 
-def greedy (f : Fork) (b : Block) : Option Block :=
+def StackBlock.greedy (f : Fork) (b : StackBlock) : Option StackBlock :=
   [false, true].flatMap (fun p => [false, true].flatMap fun q => [(p, q, false), (p, q, true)])
   |>.foldl (fun best (pre, bot, res) =>
-    match (greedyWith pre bot res f b).filter (check f b ·), best with
-    | some c, some x => if score f c < score f x then some c else some x
+    match (StackBlock.greedyWith pre bot res f b).filter (StackBlock.check f b ·), best with
+    | some c, some x => if StackBlock.score f c < StackBlock.score f x then some c else some x
     | some c, none => some c
     | none, x => x) none
 
 /-- DUP of an item known to be 0 becomes PUSH0 (2 gas instead of 3). -/
-def dupZero (f : Fork) (b : Block) : Block := Id.run do
+def dupZero (f : Fork) (b : StackBlock) : StackBlock := Id.run do
   if !push0Ok f then return b
   let mut S := SState.init
   let mut out : Array Instr := #[]
@@ -285,50 +285,50 @@ def dupZero (f : Fork) (b : Block) : Block := Id.run do
         | none => i
       | _ => i
     out := out.push i'
-    S := normState (sstep i S)
+    S := normState (Instr.sstep i S)
   return out.toList
 
-/-- Keep candidate `c` for `b` only if `check` accepts it and it is an improvement under
+/-- Keep candidate `c` for `b` only if `StackBlock.check` accepts it and it is an improvement under
     the size policy. -/
-def tryCand (f : Fork) (b c : Block) : Block :=
-  if check f b c && sizeOk f b c && decide (score f c < score f b) then c else b
+def StackBlock.tryCand (f : Fork) (b c : StackBlock) : StackBlock :=
+  if StackBlock.check f b c && sizeOk f b c && decide (StackBlock.score f c < StackBlock.score f b) then c else b
 
-theorem tryCand_sound (f : Fork) (σ : State) (b c : Block) {stk r : List UInt256}
-    (hl : stk.length ≤ 1024) (h : run f σ b stk = some r) :
-    run f σ (tryCand f b c) stk = some r ∧ cost f (tryCand f b c) ≤ cost f b := by
-  unfold tryCand
+theorem StackBlock.tryCand_sound (f : Fork) (σ : State) (b c : StackBlock) {stk r : List UInt256}
+    (hl : stk.length ≤ 1024) (h : StackBlock.run f σ b stk = some r) :
+    StackBlock.run f σ (StackBlock.tryCand f b c) stk = some r ∧ StackBlock.cost f (StackBlock.tryCand f b c) ≤ StackBlock.cost f b := by
+  unfold StackBlock.tryCand
   split
   · next hc =>
     simp only [Bool.and_eq_true] at hc
-    exact check_sound hc.1.1 hl h
+    exact StackBlock.check_sound hc.1.1 hl h
   · exact ⟨h, Nat.le_refl _⟩
 
-def cheaper (f : Fork) (a b : Option Block) : Option Block :=
+def cheaper (f : Fork) (a b : Option StackBlock) : Option StackBlock :=
   match a, b with
-  | some x, some y => if score f y < score f x then some y else some x
+  | some x, some y => if StackBlock.score f y < StackBlock.score f x then some y else some x
   | some x, none => some x
   | none, y => y
 
 /-- Peephole, DUP-of-zero, then the cheaper of search and greedy; every step after the
     peephole is checked. -/
-def optimizeBlock (f : Fork) (b : Block) : Block :=
-  let p := tryCand f (peephole f b) (dupZero f (peephole f b))
-  let g := (greedy f p).filter fun c => check f p c
-  let sr := if p.length ≤ 12 then search f p else none
+def StackBlock.optimize (f : Fork) (b : StackBlock) : StackBlock :=
+  let p := StackBlock.tryCand f (peephole f b) (dupZero f (peephole f b))
+  let g := (StackBlock.greedy f p).filter fun c => StackBlock.check f p c
+  let sr := if p.length ≤ 12 then StackBlock.search f p else none
   match cheaper f sr g with
-  | some c => tryCand f p c
+  | some c => StackBlock.tryCand f p c
   | none => p
 
-theorem optimizeBlock_sound (f : Fork) (σ : State) (b : Block) {stk r : List UInt256}
-    (hl : stk.length ≤ 1024) (h : run f σ b stk = some r) :
-    run f σ (optimizeBlock f b) stk = some r ∧ cost f (optimizeBlock f b) ≤ cost f b := by
+theorem StackBlock.optimize_sound (f : Fork) (σ : State) (b : StackBlock) {stk r : List UInt256}
+    (hl : stk.length ≤ 1024) (h : StackBlock.run f σ b stk = some r) :
+    StackBlock.run f σ (StackBlock.optimize f b) stk = some r ∧ StackBlock.cost f (StackBlock.optimize f b) ≤ StackBlock.cost f b := by
   obtain ⟨h1, h2⟩ := peephole_sound f σ b hl h
-  obtain ⟨h3, h4⟩ := tryCand_sound f σ _ (dupZero f (peephole f b)) hl h1
-  unfold optimizeBlock
+  obtain ⟨h3, h4⟩ := StackBlock.tryCand_sound f σ _ (dupZero f (peephole f b)) hl h1
+  unfold StackBlock.optimize
   dsimp only
   split
   · next c _ =>
-    obtain ⟨h5, h6⟩ := tryCand_sound f σ _ c hl h3
+    obtain ⟨h5, h6⟩ := StackBlock.tryCand_sound f σ _ c hl h3
     exact ⟨h5, by omega⟩
   · exact ⟨h3, by omega⟩
 

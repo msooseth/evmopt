@@ -107,31 +107,31 @@ end MemOp
 
 /-- `tag k` is an assembler-provided constant (`PUSH [tag] k` and friends): symbolic only;
     it must be assembled into a real PUSH before it can run. -/
-inductive XInstr
+inductive EffInstr
   | base (i : Instr)
   | mem (m : MemOp)
   | tag (k : Nat)
   deriving DecidableEq, Repr, Inhabited
 
-abbrev XBlock := List XInstr
+abbrev EffBlock := List EffInstr
 
-namespace XInstr
+namespace EffInstr
 
-def toOp : XInstr → Operation
+def toOp : EffInstr → Operation
   | base i => i.toOp
   | mem m => m.toOp
   | tag _ => .Push ⟨2⟩
 
 /-- For `tag`, a size estimate (the assembler typically emits PUSH2). -/
-def bytes : XInstr → List UInt8
+def bytes : EffInstr → List UInt8
   | base i => i.bytes
   | mem m => [m.byte]
   | tag _ => [0x61, 0, 0]
 
-def size (x : XInstr) : Nat := x.bytes.length
+def size (x : EffInstr) : Nat := x.bytes.length
 
 /-- Effect on the frame without the pc advance. -/
-def effect (f : Fork) (x : XInstr) (s : State) : Option State :=
+def effect (f : Fork) (x : EffInstr) (s : State) : Option State :=
   match x with
   | base i =>
     match i.exec f s s.stack with
@@ -144,18 +144,18 @@ def effect (f : Fork) (x : XInstr) (s : State) : Option State :=
   | tag _ => none
 
 /-- One instruction: its effect, then `pc` past it. -/
-def exec (f : Fork) (x : XInstr) (s : State) : Option State :=
+def exec (f : Fork) (x : EffInstr) (s : State) : Option State :=
   if x.toOp.availableInFork f then
     (x.effect f s).map fun s' => { s' with pc := s.pc + UInt256.ofNat x.size }
   else none
 
-end XInstr
+end EffInstr
 
-def xrun (f : Fork) : XBlock → State → Option State
+def EffBlock.run (f : Fork) : EffBlock → State → Option State
   | [], s => some s
-  | x :: b, s => (x.exec f s).bind (xrun f b)
+  | x :: b, s => (x.exec f s).bind (EffBlock.run f b)
 
-def xencode (b : XBlock) : List UInt8 := b.flatMap XInstr.bytes
+def EffBlock.encode (b : EffBlock) : List UInt8 := b.flatMap EffInstr.bytes
 
 theorem opcodeOf_mem (m : MemOp) : Decode.opcodeOf m.byte = some m.toOp := by
   cases m <;> rfl
@@ -179,10 +179,10 @@ local macro "memcase" : tactic => `(tactic| (
   simp only [Option.some.injEq] at hx
   subst hx))
 
-theorem xstep {s s' : State} {x : XInstr} (hr : Ready s)
+theorem EffInstr.exec_step {s s' : State} {x : EffInstr} (hr : Ready s)
     (hc : CodeAt s.executionEnv.code s.pc.toNat x.bytes)
     (hx : x.exec s.fork s = some s') : Step s s' := by
-  unfold XInstr.exec at hx
+  unfold EffInstr.exec at hx
   split at hx <;> try contradiction
   next ha =>
   obtain ⟨s1, he, rfl⟩ := Option.map_eq_some_iff.1 hx
@@ -190,19 +190,19 @@ theorem xstep {s s' : State} {x : XInstr} (hr : Ready s)
   have hx := he
   cases x with
   | base i =>
-    simp only [XInstr.effect] at hx
+    simp only [EffInstr.effect] at hx
     split at hx <;> try contradiction
     next stk hi =>
     split at hx <;> try contradiction
     next hg =>
     simp only [Option.some.injEq] at hx
     subst hx
-    exact step_instr hr hc hg hi
-  | tag _ => simp [XInstr.effect] at hx
+    exact Instr.exec_step hr hc hg hi
+  | tag _ => simp [EffInstr.effect] at hx
   | mem m =>
-    simp only [XInstr.effect] at hx
+    simp only [EffInstr.effect] at hx
     have hop := decodedOp_mem hc ha
-    cases m <;> simp only [XInstr.size, XInstr.bytes, List.length_cons,
+    cases m <;> simp only [EffInstr.size, EffInstr.bytes, List.length_cons,
       List.length_nil, Nat.zero_add]
     · rcases hs : s.stack with _ | ⟨off, rest⟩
       · simp [MemOp.exec, hs] at hx
@@ -261,50 +261,50 @@ theorem xstep {s s' : State} {x : XInstr} (hr : Ready s)
         (h_gas := hcond.1)
         (h_cap := by simp [hs, Operation.pushArity, Operation.popArity]; omega))
 
-theorem effect_preserves {f : Fork} {x : XInstr} {s s1 : State} (h : x.effect f s = some s1) :
+theorem effect_preserves {f : Fork} {x : EffInstr} {s s1 : State} (h : x.effect f s = some s1) :
     s1.halt = s.halt ∧ s1.executionEnv = s.executionEnv := by
   cases x with
   | base i =>
-    simp only [XInstr.effect] at h
+    simp only [EffInstr.effect] at h
     split at h <;> try contradiction
     split at h <;> try contradiction
     simp only [Option.some.injEq] at h; subst h; exact ⟨rfl, rfl⟩
-  | tag _ => simp [XInstr.effect] at h
+  | tag _ => simp [EffInstr.effect] at h
   | mem m =>
-    simp only [XInstr.effect, MemOp.exec] at h
+    simp only [EffInstr.effect, MemOp.exec] at h
     split at h <;> (try contradiction) <;> (split at h <;> try contradiction) <;>
       (simp only [Option.some.injEq] at h; subst h; exact ⟨rfl, rfl⟩)
 
-theorem xencode_cons (x : XInstr) (b : XBlock) : xencode (x :: b) = x.bytes ++ xencode b := by
-  simp [xencode]
+theorem EffBlock.encode_cons (x : EffInstr) (b : EffBlock) : EffBlock.encode (x :: b) = x.bytes ++ EffBlock.encode b := by
+  simp [EffBlock.encode]
 
-/-- **Stage 8 headline (concrete).** If the code at `pc` is `b` and `xrun` succeeds, the
-    specification executes `b` to exactly `xrun`'s final state. -/
-theorem xrun_spec (b : XBlock) : ∀ (s s' : State), Ready s →
-    CodeAt s.executionEnv.code s.pc.toNat (xencode b) →
-    s.pc.toNat + (xencode b).length < UInt256.size →
-    xrun s.fork b s = some s' → Steps s s' := by
+/-- **Stage 8 headline (concrete).** If the code at `pc` is `b` and `EffBlock.run` succeeds, the
+    specification executes `b` to exactly `EffBlock.run`'s final state. -/
+theorem EffBlock.run_spec (b : EffBlock) : ∀ (s s' : State), Ready s →
+    CodeAt s.executionEnv.code s.pc.toNat (EffBlock.encode b) →
+    s.pc.toNat + (EffBlock.encode b).length < UInt256.size →
+    EffBlock.run s.fork b s = some s' → Steps s s' := by
   induction b with
-  | nil => intro s s' _ _ _ h; simp [xrun] at h; subst h; exact Steps.refl _
+  | nil => intro s s' _ _ _ h; simp [EffBlock.run] at h; subst h; exact Steps.refl _
   | cons x b ih =>
     intro s s' hr hc hpc h
-    simp only [xrun, Option.bind_eq_some_iff] at h
+    simp only [EffBlock.run, Option.bind_eq_some_iff] at h
     obtain ⟨s1, h1, h2⟩ := h
-    rw [xencode_cons] at hc hpc
+    rw [EffBlock.encode_cons] at hc hpc
     rw [List.length_append] at hpc
     obtain ⟨hcx, hcb⟩ := CodeAt.append.1 hc
-    have hstep := xstep hr hcx h1
-    unfold XInstr.exec at h1
+    have hstep := EffInstr.exec_step hr hcx h1
+    unfold EffInstr.exec at h1
     split at h1 <;> try contradiction
     obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 h1
     obtain ⟨hhalt, henv⟩ := effect_preserves he
     have hpc1 : (s.pc + UInt256.ofNat x.size).toNat = s.pc.toNat + x.size :=
-      toNat_pc_add (by unfold XInstr.size; omega)
+      toNat_pc_add (by unfold EffInstr.size; omega)
     refine Steps.trans hstep (ih _ s' ⟨?_, ?_⟩ ?_ ?_ ?_)
     · simpa [hhalt] using hr.running
     · simpa [henv] using hr.notPrecompile
     · simp only [henv]; rw [hpc1]; exact hcb
-    · simp only; rw [hpc1]; unfold XInstr.size; omega
+    · simp only; rw [hpc1]; unfold EffInstr.size; omega
     · have hf : ({ e with pc := s.pc + UInt256.ofNat x.size } : State).fork = s.fork := by
         simp [State.fork, henv]
       rw [hf]; exact h2

@@ -12,6 +12,6 @@ import EvmOpt.Check
 import EvmOpt.Peephole
 import EvmOpt.Rules
 import EvmOpt.Search
-import EvmOpt.XOpt
+import EvmOpt.EffOpt
 import EvmOpt.Asm
 import EvmOpt.SolcAsm

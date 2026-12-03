@@ -40,25 +40,25 @@ Markers: `[todo]`, `[wip]`, `[done]`.
 Lake project `EvmOpt` requiring `evm-semantics` (local path).
 
 ### 1. Stack-level block semantics [done]
-- [done] `Instr` (PUSH0–32, DUPn, SWAPn, POP, `ArithOp`), `exec`, `run`, `cost`, `encode`.
-- [done] Decoding: code bytes at `pc` = `encode B` ⇒ `decodeAt` yields `B`'s instructions.
-- [done] `step_instr`: one instruction is one `Step`.
-- [done] `run_spec`: `run B s.stack = some stk'` + gas ⇒ `Steps s (blockPost s B stk')`.
-- [todo] Differential test of `run` vs. iterated `stepF` on random blocks/stacks.
+- [done] `Instr` (PUSH0–32, DUPn, SWAPn, POP, `ArithOp`), `exec`, `StackBlock.run`, `StackBlock.cost`, `StackBlock.encode`.
+- [done] Decoding: code bytes at `pc` = `StackBlock.encode B` ⇒ `decodeAt` yields `B`'s instructions.
+- [done] `Instr.exec_step`: one instruction is one `Step`.
+- [done] `StackBlock.run_spec`: `StackBlock.run B s.stack = some stk'` + gas ⇒ `Steps s (blockPost s B stk')`.
+- [todo] Differential test of `StackBlock.run` vs. iterated `stepF` on random blocks/stacks.
 
 ### 2. Symbolic lift (SFS) [done]
 - [done] `Term` (vars, consts, `app1/2/3`), symbolic stack `SState` (terms, input depth,
-  stack-limit slack), `sstep`, `srun`, `lift`.
-- [done] `srun_eq_run`: concrete `run` on `conc stk S` = `conc stk` of the symbolic result,
+  stack-limit slack), `Instr.sstep`, `StackBlock.srun`, `StackBlock.lift`.
+- [done] `StackBlock.srun_eq_run`: concrete `StackBlock.run` on `conc stk S` = `conc stk` of the symbolic result,
   with exactly matching underflow/overflow conditions.
 
 ### 3. Trusted checker [done]
-- [done] `check f B B'`: normalised terms equal (padding the shallower side with vars),
-  `d' ≤ d`, slack condition, `cost B' ≤ cost B`.
-- [done] `check_sound`: `check = true` ∧ `run B stk = some r` ⇒ `run B' stk = some r`;
-  composed with `run_spec` this is the guarantee above.
+- [done] `StackBlock.check f B B'`: normalised terms equal (padding the shallower side with vars),
+  `d' ≤ d`, slack condition, `StackBlock.cost B' ≤ StackBlock.cost B`.
+- [done] `StackBlock.check_sound`: `StackBlock.check = true` ∧ `StackBlock.run B stk = some r` ⇒ `StackBlock.run B' stk = some r`;
+  composed with `StackBlock.run_spec` this is the guarantee above.
 - [done] `optimizeWith`/`optimizeWith_steps` (stack-only end-to-end on `Steps`); removed once
-  unused, superseded by `optimizeX_spec` (Stage 8). `Checks.lean` pins axioms.
+  unused, superseded by `EffBlock.optimize_spec` (Stage 8). `Checks.lean` pins axioms.
 
 ### 4. Normaliser rules (each proven eval-preserving) [wip]
 gasol's SFS rules (`sfs_generator/gasol_optimization.py`), `X` = any term:
@@ -102,7 +102,7 @@ gasol's SFS rules (`sfs_generator/gasol_optimization.py`), `X` = any term:
 - (EXP rules `EXP(X,0)`, `EXP(X,1)`, `EXP(1,X)` wait for EXP support)
 
 ### 5. Peephole rewriter (untrusted proposals, proven driver) [done]
-- [done] `pass`/`passes` driver: each window rewrite is validated by `check`; `pass_sound`.
+- [done] `pass`/`passes` driver: each window rewrite is validated by `StackBlock.check`; `pass_sound`.
 - [done] regression tests `Tests/Peephole.lean`
 Stack-local windows proposing candidates for the checker:
 - [done] `SWAPn SWAPn → ε`
@@ -144,19 +144,19 @@ Stack-local windows proposing candidates for the checker:
 ### 7. SSA lift / rewrite / lower (block level) [done]
 - [done] Lowering by goal-directed search (`Search.lean`): Dijkstra on gas over normalised
   symbolic states; moves restricted to DUP/SWAP within the original depth, POP, target
-  constants, ops producing target subterms. Validated by `check`; `optimizeBlock_sound`.
+  constants, ops producing target subterms. Validated by `StackBlock.check`; `StackBlock.optimize_sound`.
   Finds gasol's `redundant_swap` optimum `DUP2 SWAP5` in 60 ms.
 - [done] Env reads as terms: ADDRESS ORIGIN CALLER CALLVALUE CALLDATALOAD CALLDATASIZE
   GASPRICE RETURNDATASIZE BLOCKHASH COINBASE TIMESTAMP NUMBER PREVRANDAO GASLIMIT CHAINID
-  SELFBALANCE BASEFEE (static gas, read-only frame σ threaded through `run`/`eval`;
+  SELFBALANCE BASEFEE (static gas, read-only frame σ threaded through `StackBlock.run`/`eval`;
   CODESIZE excluded: it observes the rewritten code). Corpus: stack-op gas -2.1%.
 - [done] `AND(CALLER|ORIGIN|ADDRESS|COINBASE, 2^160-1) → X` (gasol type-2).
 - [done] `PUSH [tag]` as opaque constants (stage 8, assembler constants).
 - [done] `dupZero`: DUP of a known-zero item → PUSH0 (checked candidate).
-- [done] Greedy scheduler (`greedy`): demand-counted emission with CSE (DUP1 keeps a copy
+- [done] Greedy scheduler (`StackBlock.greedy`): demand-counted emission with CSE (DUP1 keeps a copy
   while uses remain), last-use consumption in place / by SWAP, solc-style constant recipes
   (`PUSH0 NOT`, `1 DUP1 k SHL SUB`, `m s SHL`), then a DUP/POP/SWAP shuffle to the goal.
-  Candidates ranked by gas + 3·bytes; `tryCand` requires check ∧ size policy ∧ better score.
+  Candidates ranked by gas + 3·bytes; `StackBlock.tryCand` requires check ∧ size policy ∧ better score.
   vs gasol (28 contracts, stack-only blocks): ours better on 57, gasol on 14.
 - [done] Remaining gasol wins: 5-wide windows at every position (`smallWindows`) find in-place
   updates at depth (`PUSH 0x20 DUP4 ADD SWAP3 POP` → `SWAP2 PUSH1 0x20 ADD SWAP2`) that
@@ -173,14 +173,14 @@ Stack-local windows proposing candidates for the checker:
 ### 8. Memory, storage, KECCAK (next) [todo]
 Goal: optimise the blocks we now cut at barriers, and validate gasol's memory/storage
 rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
-- [done] Concrete core (`Mem.lean`): `XInstr` = `Instr` + MLOAD MSTORE MSTORE8 SLOAD TLOAD
-  TSTORE KECCAK256; `xrun` over the full frame `State`, each op updating exactly the fields
+- [done] Concrete core (`Mem.lean`): `EffInstr` = `Instr` + MLOAD MSTORE MSTORE8 SLOAD TLOAD
+  TSTORE KECCAK256; `EffBlock.run` over the full frame `State`, each op updating exactly the fields
   of its `StepRunning` rule incl. dynamic gas (memory expansion, cold SLOAD surcharge, KECCAK
-  words) and pc; `xstep`/`xrun_spec`: `xrun b s = some s'` ⇒ `Steps s s'`.
+  words) and pc; `EffInstr.exec_step`/`EffBlock.run_spec`: `EffBlock.run b s = some s'` ⇒ `Steps s s'`.
 - [done] SSTORE and TSTORE as ordered effects (`MemOp.exec` = `StepRunning.sstore`: net-metered
   gas, cold surcharge, refund counter, EIP-2200 sentry, static-context check). The sentry
-  depends on the gas left, so `XSState.G` records the static gas spent before each effect,
-  `XFinal` replays every guard (`effGuard`) and `xcheck` requires no more static gas before
+  depends on the gas left, so `EffSState.G` records the static gas spent before each effect,
+  `EffFinal` replays every guard (`effGuard`) and `EffBlock.check` requires no more static gas before
   any SSTORE (`gasOk`). `EnvEq` now asks only for the balance at the executing address
   (SELFBALANCE), not the whole `accountMap`. Frontend: no longer barriers; the pieces between
   SSTOREs are optimised on their own first (the schedulers emit a store only when something
@@ -189,17 +189,17 @@ rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
 - [done] Effect-preserving milestone (`MemLift.lean`): symbolic state = stack terms + ordered
   effect list (op, argument terms) + static gas; load/KECCAK results are `Term.eff i`.
   `effRun` replays the effects; each op factored into gas-free `apply` + `costAt`, so
-  `xsrun_eq_xrun` (concrete run = symbolic prediction, exact failure conditions) needs no gas
-  formula: equal effect lists give equal effect gas. `xcheck` (same normalised effects,
-  stack result, depth/slack, ≤ static gas); `xcheck_sound`, `xcheck_spec` (end-to-end on
+  `EffBlock.srun_eq_run` (concrete run = symbolic prediction, exact failure conditions) needs no gas
+  formula: equal effect lists give equal effect gas. `EffBlock.check` (same normalised effects,
+  stack result, depth/slack, ≤ static gas); `EffBlock.check_sound`, `EffBlock.check_spec` (end-to-end on
   `Steps`).
-- [done] Candidate generation for effect blocks (`XOpt.lean`): per-segment `optimizeBlock`
-  and `xgreedy` (effects emitted in order, CSE across them), both validated by `xcheck`;
-  `optimizeX_sound`, and `optimizeX_spec` (end-to-end on `Steps`, the headline). Frontend
+- [done] Candidate generation for effect blocks (`EffOpt.lean`): per-segment `StackBlock.optimize`
+  and `EffBlock.greedy` (effects emitted in order, CSE across them), both validated by `EffBlock.check`;
+  `EffBlock.optimize_sound`, and `EffBlock.optimize_spec` (end-to-end on `Steps`, the headline). Frontend
   no longer cuts blocks at MLOAD MSTORE MSTORE8 SLOAD TLOAD KECCAK256 (TSTORE still a barrier). Corpus (30 contracts): stack-op gas saved 7333 ->
   10462 (-3.6%), 32 s wall on 16 cores.
-- [todo] gasolcmp on effect blocks: `xcheck` for gasol's effect-preserving rewrites, and a
-  concrete differential (random frames incl. memory/storage, `xrun`) for the rest, to
+- [todo] gasolcmp on effect blocks: `EffBlock.check` for gasol's effect-preserving rewrites, and a
+  concrete differential (random frames incl. memory/storage, `EffBlock.run`) for the rest, to
   confirm or refute `gasol-bugs.md` 16-19.
 - [todo] Effect-changing rewrites (next milestone): dynamic gas comparison (memory expansion
   telescopes to the final high-water mark; SLOAD cold surcharge depends on the key set) and
@@ -211,9 +211,9 @@ rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
 - [todo] Scheduler/search: keep effects in a legal order; emit loads/stores from the
   effect list.
 - [done] Assembler constants (`PUSH [tag]`, `PUSH #[$]`, `PUSH [$]`, `PUSH data`, …) as
-  opaque atoms (`XInstr.tag`, `Term.tag`); concrete core unchanged. `xcheck_sound_tags`: for
+  opaque atoms (`EffInstr.tag`, `Term.tag`); concrete core unchanged. `EffBlock.check_sound_tags`: for
   every assignment of PUSH1..32 values to tags, the assembled candidate matches the assembled
-  original (via `xsrun_assemble`: lifting commutes with substitution). Schedulers use
+  original (via `EffBlock.srun_assemble`: lifting commutes with substitution). Schedulers use
   sentinel PUSH3s, validated against the real asm blocks.
 - [done] Scheduler work to close the gap with gasol (see `benchmark-details.md`): pre-clean of
   dead inputs, last-use SWAP1/in-place commutative operands, interleaved effect emission,

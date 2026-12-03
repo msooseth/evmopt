@@ -3,13 +3,13 @@ import EvmOpt.Asm
 
 open EvmOpt EvmSemantics EvmSemantics.EVM
 
-def blk (s : String) : Block :=
+def blk (s : String) : StackBlock :=
   (parseBlock s).filterMap fun | .ins (.base i) => some i | _ => none
 
 def opt (s : String) (f : Fork := .Cancun) : String :=
   " ".intercalate ((peephole f (blk s)).map Instr.show)
 
-def ok (a b : String) (f : Fork := .Cancun) : Bool := check f (blk a) (blk b)
+def ok (a b : String) (f : Fork := .Cancun) : Bool := StackBlock.check f (blk a) (blk b)
 
 #guard opt "SWAP1 SWAP1" = ""
 #guard opt "SWAP3 SWAP3 DUP1" = "DUP1"
@@ -77,7 +77,7 @@ def ok (a b : String) (f : Fork := .Cancun) : Bool := check f (blk a) (blk b)
   = "PUSH32 0x" ++ String.join (List.replicate 32 "55")
 
 def sopt (s : String) (f : Fork := .Cancun) : String :=
-  " ".intercalate ((optimizeBlock f (blk s)).map Instr.show)
+  " ".intercalate ((StackBlock.optimize f (blk s)).map Instr.show)
 
 -- search (validated by check) finds gasol's optimum and removes dead computation
 #guard sopt "SWAP1 SWAP4 DUP5 SWAP2 SWAP1" = "DUP2 SWAP5"
@@ -115,25 +115,25 @@ def sopt (s : String) (f : Fork := .Cancun) : String :=
 #guard sopt "XOR ISZERO" = "EQ"
 
 -- effect blocks: stack code around memory/storage ops is optimised, effects keep their order
-def xblk (s : String) : XBlock :=
+def xblk (s : String) : EffBlock :=
   (parseBlock s).filterMap fun | .ins x => some x | _ => none
 
 def xopt (s : String) (f : Fork := .Cancun) : String :=
-  " ".intercalate ((optimizeX f (xblk s)).map XInstr.show)
+  " ".intercalate ((EffBlock.optimize f (xblk s)).map EffInstr.show)
 
 #guard xopt "CALLER PUSH1 0x00 MSTORE PUSH1 0x20 PUSH1 0x00 KECCAK256 SLOAD DUP1 PUSH1 0x01 ADD SWAP1 POP"
   = "CALLER PUSH0 MSTORE PUSH1 0x20 PUSH0 KECCAK256 SLOAD PUSH1 0x01 ADD"
 #guard xopt "PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE SWAP1 DUP2 SWAP1 PUSH1 0x20 DUP3 ADD SWAP1"
   = "PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE DUP1 PUSH1 0x20 ADD DUP2 SWAP3"
 -- effects may not be dropped or reordered (milestone 1)
-#guard !xcheck .Cancun (xblk "PUSH0 MLOAD POP") (xblk "")
-#guard !xcheck .Cancun (xblk "PUSH0 SLOAD PUSH1 0x01 SLOAD") (xblk "PUSH1 0x01 SLOAD PUSH0 SLOAD SWAP1")
-#guard xcheck .Cancun (xblk "PUSH0 MLOAD DUP1 ADD") (xblk "PUSH0 MLOAD DUP1 ADD")
+#guard !EffBlock.check .Cancun (xblk "PUSH0 MLOAD POP") (xblk "")
+#guard !EffBlock.check .Cancun (xblk "PUSH0 SLOAD PUSH1 0x01 SLOAD") (xblk "PUSH1 0x01 SLOAD PUSH0 SLOAD SWAP1")
+#guard EffBlock.check .Cancun (xblk "PUSH0 MLOAD DUP1 ADD") (xblk "PUSH0 MLOAD DUP1 ADD")
 -- concrete differential on effect blocks catches overlap-unaware store-to-load forwarding
-#guard (xcounterexample .Cancun
+#guard (EffBlock.counterexample .Cancun
   (xblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x10 MSTORE PUSH0 MLOAD")
   (xblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x10 MSTORE DUP1")).isSome
-#guard (xcounterexample .Cancun
+#guard (EffBlock.counterexample .Cancun
   (xblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x20 MSTORE PUSH0 MLOAD")
   (xblk "DUP1 PUSH0 MSTORE DUP2 PUSH1 0x20 MSTORE DUP1")).isNone
 
@@ -158,10 +158,10 @@ def dupAdd (n : Nat) : String := "CALLER" ++ String.join (List.replicate n " DUP
 -- SSTORE/TSTORE are effects, not barriers
 #guard xopt "PUSH1 0x01 PUSH1 0x02 ADD PUSH0 SSTORE DUP1 POP" = "PUSH1 0x03 PUSH0 SSTORE"
 #guard xopt "CALLER DUP1 PUSH0 TSTORE POP" = "CALLER PUSH0 TSTORE"
-#guard !xcheck .Cancun (xblk "PUSH1 0x01 PUSH0 SSTORE PUSH1 0x02 PUSH0 SSTORE")
+#guard !EffBlock.check .Cancun (xblk "PUSH1 0x01 PUSH0 SSTORE PUSH1 0x02 PUSH0 SSTORE")
   (xblk "PUSH1 0x02 PUSH0 SSTORE PUSH1 0x01 PUSH0 SSTORE")
 -- the SSTORE sentry sees the gas left: no stack work may move in front of an SSTORE
-#guard !xcheck .Cancun (xblk "PUSH1 0x01 PUSH0 SSTORE PUSH1 0x02 PUSH1 0x03 ADD")
+#guard !EffBlock.check .Cancun (xblk "PUSH1 0x01 PUSH0 SSTORE PUSH1 0x02 PUSH1 0x03 ADD")
   (xblk "PUSH1 0x05 PUSH1 0x01 PUSH0 SSTORE")
-#guard xcheck .Cancun (xblk "PUSH1 0x02 PUSH1 0x03 ADD PUSH1 0x01 PUSH0 SSTORE")
+#guard EffBlock.check .Cancun (xblk "PUSH1 0x02 PUSH1 0x03 ADD PUSH1 0x01 PUSH0 SSTORE")
   (xblk "PUSH1 0x05 PUSH1 0x01 PUSH0 SSTORE")

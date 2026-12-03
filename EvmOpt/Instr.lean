@@ -161,7 +161,7 @@ inductive Instr
   | env (e : EnvOp)
   deriving DecidableEq, Repr, Inhabited
 
-abbrev Block := List Instr
+abbrev StackBlock := List Instr
 
 def pushVal (bs : List UInt8) : UInt256 :=
   UInt256.ofNat (Data.Bytes.bytesToBigEndianNat ⟨bs.toArray⟩)
@@ -222,22 +222,22 @@ def cost (f : Fork) (i : Instr) : Nat := Gas.baseCost f i.toOp
 
 end Instr
 
-def run (f : Fork) (σ : State) : Block → List UInt256 → Option (List UInt256)
+def StackBlock.run (f : Fork) (σ : State) : StackBlock → List UInt256 → Option (List UInt256)
   | [], stk => some stk
-  | i :: b, stk => (i.exec f σ stk).bind (run f σ b)
+  | i :: b, stk => (i.exec f σ stk).bind (StackBlock.run f σ b)
 
-theorem run_congr {f : Fork} {σ σ' : State} (h : EnvEq σ σ') (b : Block) (stk : List UInt256) :
-    run f σ b stk = run f σ' b stk := by
+theorem StackBlock.run_congr {f : Fork} {σ σ' : State} (h : EnvEq σ σ') (b : StackBlock) (stk : List UInt256) :
+    StackBlock.run f σ b stk = StackBlock.run f σ' b stk := by
   induction b generalizing stk with
   | nil => rfl
   | cons i b ih =>
-    have e : run f σ b = run f σ' b := funext ih
-    simp [run, Instr.exec, Instr.stackOp_congr h, e]
+    have e : StackBlock.run f σ b = StackBlock.run f σ' b := funext ih
+    simp [StackBlock.run, Instr.exec, Instr.stackOp_congr h, e]
 
-def cost (f : Fork) : Block → Nat
+def StackBlock.cost (f : Fork) : StackBlock → Nat
   | [] => 0
-  | i :: b => i.cost f + cost f b
+  | i :: b => i.cost f + StackBlock.cost f b
 
-def encode (b : Block) : List UInt8 := b.flatMap Instr.bytes
+def StackBlock.encode (b : StackBlock) : List UInt8 := b.flatMap Instr.bytes
 
 end EvmOpt

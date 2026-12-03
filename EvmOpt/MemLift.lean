@@ -257,13 +257,13 @@ theorem MemOp.apply_length (m : MemOp) (vals : List UInt256) (t : State) (h : m.
 /-- Symbolic state of an effect block: stack terms, effects so far (op and argument terms,
     top first), static gas of the stack instructions, and for each effect the static gas
     spent before it (SSTORE's sentry depends on the gas left). -/
-structure XSState where
+structure EffSState where
   S : SState
   E : List (MemOp × List Term)
   sc : Nat
   G : List Nat
 
-def XSState.init : XSState := ⟨SState.init, [], 0, []⟩
+def EffSState.init : EffSState := ⟨SState.init, [], 0, []⟩
 
 def memStatic (f : Fork) (m : MemOp) : Bool := m.toOp.availableInFork f
 
@@ -274,8 +274,8 @@ def SState.push (t : Term) (S : SState) : SState :=
 /-- A tag assembles to some PUSH1..PUSH32: 3 gas. -/
 def tagCost : Nat := 3
 
-def xsstep (f : Fork) : XInstr → XSState → Option XSState
-  | .base i, X => if i.static f then some { X with S := sstep i X.S, sc := X.sc + i.cost f }
+def EffInstr.sstep (f : Fork) : EffInstr → EffSState → Option EffSState
+  | .base i, X => if i.static f then some { X with S := Instr.sstep i X.S, sc := X.sc + i.cost f }
                   else none
   | .tag k, X => some { X with S := X.S.push (.tag k), sc := X.sc + tagCost }
   | .mem m, X =>
@@ -286,11 +286,11 @@ def xsstep (f : Fork) : XInstr → XSState → Option XSState
              E := X.E ++ [(m, S1.ts.take m.arity)], sc := X.sc, G := X.G ++ [X.sc] }
     else none
 
-def xsrun (f : Fork) : XBlock → XSState → Option XSState
+def EffBlock.srun (f : Fork) : EffBlock → EffSState → Option EffSState
   | [], X => some X
-  | x :: b, X => (xsstep f x X).bind (xsrun f b)
+  | x :: b, X => (EffInstr.sstep f x X).bind (EffBlock.srun f b)
 
-def xlift (f : Fork) (b : XBlock) : Option XSState := xsrun f b XSState.init
+def EffBlock.lift (f : Fork) (b : EffBlock) : Option EffSState := EffBlock.srun f b EffSState.init
 
 /-- Run the effect list on frame `t`: results (one per effect, 0 for stores) and gas. -/
 def effRun (σ0 : State) (stk0 : List UInt256) :
@@ -377,62 +377,62 @@ theorem effGuard_prefix (σ0 : State) (stk0 : List UInt256) (g0 : Nat) :
     simp only [List.cons_append, effGuard, Bool.and_eq_true] at h2 ⊢
     exact ⟨h2.1, effGuard_prefix σ0 stk0 g0 E E2 G G2 _ _ _ h h2.2⟩
 
-theorem xsrun_mono {f : Fork} : ∀ (b : XBlock) (X X' : XSState), xsrun f b X = some X' →
+theorem EffBlock.srun_mono {f : Fork} : ∀ (b : EffBlock) (X X' : EffSState), EffBlock.srun f b X = some X' →
     X.S.d ≤ X'.S.d ∧ X'.S.slack + ((X'.S.d : Int) - X.S.d) ≤ X.S.slack ∧ X.sc ≤ X'.sc ∧
     ∃ E2 G2, X'.E = X.E ++ E2 ∧ X'.G = X.G ++ G2 := by
   intro b
   induction b with
   | nil =>
-    intro X X' h; simp [xsrun] at h; subst h
+    intro X X' h; simp [EffBlock.srun] at h; subst h
     exact ⟨Nat.le_refl _, by omega, Nat.le_refl _, [], [], by simp, by simp⟩
   | cons x b ih =>
     intro X X' h
-    simp only [xsrun, Option.bind_eq_some_iff] at h
+    simp only [EffBlock.srun, Option.bind_eq_some_iff] at h
     obtain ⟨X1, h1, h2⟩ := h
     obtain ⟨m1, m2, m3, E2, G2, hE, hG⟩ := ih X1 X' h2
     cases x with
     | base i =>
-      simp only [xsstep] at h1
+      simp only [EffInstr.sstep] at h1
       split at h1 <;> try contradiction
       simp only [Option.some.injEq] at h1; subst h1
-      simp only [sstep, ensure] at m1 m2 m3 hE hG
+      simp only [Instr.sstep, ensure] at m1 m2 m3 hE hG
       exact ⟨by omega, by omega, by omega, E2, G2, hE, hG⟩
     | tag k =>
-      simp only [xsstep, Option.some.injEq] at h1; subst h1
+      simp only [EffInstr.sstep, Option.some.injEq] at h1; subst h1
       simp only [SState.push] at m1 m2 m3 hE hG
       exact ⟨by omega, by omega, by omega, E2, G2, hE, hG⟩
     | mem m =>
-      simp only [xsstep] at h1
+      simp only [EffInstr.sstep] at h1
       split at h1 <;> try contradiction
       simp only [Option.some.injEq] at h1; subst h1
       simp only [ensure] at m1 m2 m3 hE hG
       exact ⟨by omega, by omega, by omega, (m, (ensure m.arity X.S).ts.take m.arity) :: E2,
         X.sc :: G2, by simp [hE, ensure], by simp [hG]⟩
 
-theorem xsrun_lengths {f : Fork} : ∀ (b : XBlock) (X X' : XSState),
-    X.G.length = X.E.length → xsrun f b X = some X' → X'.G.length = X'.E.length := by
+theorem EffBlock.srun_lengths {f : Fork} : ∀ (b : EffBlock) (X X' : EffSState),
+    X.G.length = X.E.length → EffBlock.srun f b X = some X' → X'.G.length = X'.E.length := by
   intro b
   induction b with
-  | nil => intro X X' h1 h; simp [xsrun] at h; subst h; exact h1
+  | nil => intro X X' h1 h; simp [EffBlock.srun] at h; subst h; exact h1
   | cons x b ih =>
     intro X X' h0 h
-    simp only [xsrun, Option.bind_eq_some_iff] at h
+    simp only [EffBlock.srun, Option.bind_eq_some_iff] at h
     obtain ⟨X1, h1, h2⟩ := h
     apply ih X1 X' _ h2
     cases x with
     | base i =>
-      simp only [xsstep] at h1
+      simp only [EffInstr.sstep] at h1
       split at h1 <;> try contradiction
       simp only [Option.some.injEq] at h1; subst h1; exact h0
-    | tag k => simp only [xsstep, Option.some.injEq] at h1; subst h1; exact h0
+    | tag k => simp only [EffInstr.sstep, Option.some.injEq] at h1; subst h1; exact h0
     | mem m =>
-      simp only [xsstep] at h1
+      simp only [EffInstr.sstep] at h1
       split at h1 <;> try contradiction
       simp only [Option.some.injEq] at h1; subst h1; simp [h0]
 
 /-- The frame the effect block ends in, if the stack fits, the gas suffices and every
     effect's guard holds. -/
-def XFinal (s0 : State) (X : XSState) (pc : UInt256) : Option State :=
+def EffFinal (s0 : State) (X : EffSState) (pc : UInt256) : Option State :=
   let r := effRun s0 s0.stack X.E s0 [] 0
   if X.S.d ≤ s0.stack.length ∧ (s0.stack.length : Int) - X.S.d ≤ X.S.slack ∧
       X.sc + r.2.2 ≤ s0.gasAvailable ∧
@@ -442,7 +442,7 @@ def XFinal (s0 : State) (X : XSState) (pc : UInt256) : Option State :=
   else none
 
 /-- Concrete frame `s` corresponds to symbolic state `X` (relative to the block start `s0`). -/
-def XInv (s0 : State) (X : XSState) (s : State) : Prop :=
+def EffInv (s0 : State) (X : EffSState) (s : State) : Prop :=
   let r := effRun s0 s0.stack X.E s0 [] 0
   EnvEq r.1 s0 ∧ r.2.1.length = X.E.length ∧ WfTs r.2.1.length X.S.ts ∧
   X.S.d ≤ s0.stack.length ∧ (s0.stack.length : Int) - X.S.d ≤ X.S.slack ∧
@@ -453,16 +453,16 @@ def XInv (s0 : State) (X : XSState) (s : State) : Prop :=
 
 /-- If the block's symbolic run reaches `X'` from an intermediate `X1` whose conditions
     already fail, the final conditions fail too. -/
-theorem XFinal_none_of_fail {f : Fork} {s0 : State} {b : XBlock} {X1 X' : XSState} {pc : UInt256}
-    (h : xsrun f b X1 = some X') (hGl : X1.G.length = X1.E.length)
+theorem EffFinal_none_of_fail {f : Fork} {s0 : State} {b : EffBlock} {X1 X' : EffSState} {pc : UInt256}
+    (h : EffBlock.srun f b X1 = some X') (hGl : X1.G.length = X1.E.length)
     (hfail : ¬ (X1.S.d ≤ s0.stack.length ∧ (s0.stack.length : Int) - X1.S.d ≤ X1.S.slack ∧
       X1.sc + (effRun s0 s0.stack X1.E s0 [] 0).2.2 ≤ s0.gasAvailable ∧
       effGuard s0 s0.stack s0.gasAvailable X1.E X1.G s0 [] 0 = true)) :
-    XFinal s0 X' pc = none := by
-  obtain ⟨m1, m2, m3, E2, G2, hE, hG⟩ := xsrun_mono b X1 X' h
+    EffFinal s0 X' pc = none := by
+  obtain ⟨m1, m2, m3, E2, G2, hE, hG⟩ := EffBlock.srun_mono b X1 X' h
   have hg := effRun_gas_prefix s0 s0.stack X1.E E2 s0 [] 0
   rw [← hE] at hg
-  unfold XFinal
+  unfold EffFinal
   rw [if_neg]
   intro ⟨c1, c2, c3, c4⟩
   apply hfail
@@ -493,30 +493,30 @@ theorem EnvEq.trans {a b c : State} (h1 : EnvEq a b) (h2 : EnvEq b c) : EnvEq a 
 theorem WfTs.mono {n m : Nat} {ts : List Term} (h : WfTs n ts) (hnm : n ≤ m) : WfTs m ts :=
   fun t ht => Nat.le_trans (h t ht) hnm
 
-theorem xencode_length_cons (x : XInstr) (b : XBlock) :
-    (xencode (x :: b)).length = x.size + (xencode b).length := by
-  simp [xencode, XInstr.size]
+theorem EffBlock.encode_length_cons (x : EffInstr) (b : EffBlock) :
+    (EffBlock.encode (x :: b)).length = x.size + (EffBlock.encode b).length := by
+  simp [EffBlock.encode, EffInstr.size]
 
-def XInstr.isTag : XInstr → Bool
+def EffInstr.isTag : EffInstr → Bool
   | .tag _ => true
   | _ => false
 
-theorem xsrun_eq_xrun (f : Fork) (s0 : State) : ∀ (b : XBlock) (X X' : XSState) (s : State),
-    (∀ x ∈ b, x.isTag = false) → XInv s0 X s → xsrun f b X = some X' →
-    xrun f b s = XFinal s0 X' (s.pc + UInt256.ofNat (xencode b).length) := by
+theorem EffBlock.srun_eq_run (f : Fork) (s0 : State) : ∀ (b : EffBlock) (X X' : EffSState) (s : State),
+    (∀ x ∈ b, x.isTag = false) → EffInv s0 X s → EffBlock.srun f b X = some X' →
+    EffBlock.run f b s = EffFinal s0 X' (s.pc + UInt256.ofNat (EffBlock.encode b).length) := by
   intro b
   induction b with
   | nil =>
     intro X X' s _ hinv h
-    simp only [xsrun, Option.some.injEq] at h; subst h
+    simp only [EffBlock.srun, Option.some.injEq] at h; subst h
     obtain ⟨-, -, -, h4, h5, h6, -, h8, p, rfl⟩ := hinv
-    unfold XFinal
+    unfold EffFinal
     rw [if_pos ⟨h4, h5, h6, h8⟩]
-    simp [xrun, xencode, pc_add_zero]
+    simp [EffBlock.run, EffBlock.encode, pc_add_zero]
   | cons x b ih =>
     intro X X' s hnt hinv h
     have hnt' : ∀ y ∈ b, y.isTag = false := fun y hy => hnt y (List.mem_cons_of_mem _ hy)
-    simp only [xsrun, Option.bind_eq_some_iff] at h
+    simp only [EffBlock.srun, Option.bind_eq_some_iff] at h
     obtain ⟨X1, h1, h2⟩ := h
     obtain ⟨hE, hR, hW, hd0, hsl0, hg0, hGl, hgd, p, hs⟩ := hinv
     have hEs : EnvEq s s0 := by rw [hs]; exact hE
@@ -524,23 +524,23 @@ theorem xsrun_eq_xrun (f : Fork) (s0 : State) : ∀ (b : XBlock) (X X' : XSState
       rw [hs]
     have hsg : s.gasAvailable = s0.gasAvailable - X.sc - (effRun s0 s0.stack X.E s0 [] 0).2.2 := by
       rw [hs]
-    have hpc : ∀ q, q + UInt256.ofNat x.size + UInt256.ofNat (xencode b).length =
-        q + UInt256.ofNat (xencode (x :: b)).length := by
-      intro q; rw [pc_add_add, xencode_length_cons]
-    simp only [xrun]
+    have hpc : ∀ q, q + UInt256.ofNat x.size + UInt256.ofNat (EffBlock.encode b).length =
+        q + UInt256.ofNat (EffBlock.encode (x :: b)).length := by
+      intro q; rw [pc_add_add, EffBlock.encode_length_cons]
+    simp only [EffBlock.run]
     cases x with
     | base i =>
-      simp only [xsstep] at h1
+      simp only [EffInstr.sstep] at h1
       split at h1 <;> try contradiction
       next hst =>
       simp only [Option.some.injEq] at h1; subst h1
       have hav : i.toOp.availableInFork f = true := by
         simp only [Instr.static, Bool.and_eq_true] at hst; exact hst.1
       have hex := exec_conc f ⟨s0, s0.stack, (effRun s0 s0.stack X.E s0 [] 0).2.1, fun _ => 0⟩ i X.S hst hd0
-      simp only [XInstr.exec, XInstr.toOp, hav, if_true, XInstr.effect]
+      simp only [EffInstr.exec, EffInstr.toOp, hav, if_true, EffInstr.effect]
       rw [Instr.exec_congr hEs, hss, hex]
-      by_cases hA : (sstep i X.S).d ≤ s0.stack.length ∧
-          (conc ⟨s0, s0.stack, (effRun s0 s0.stack X.E s0 [] 0).2.1, fun _ => 0⟩ (sstep i X.S)).length ≤ 1024
+      by_cases hA : (Instr.sstep i X.S).d ≤ s0.stack.length ∧
+          (conc ⟨s0, s0.stack, (effRun s0 s0.stack X.E s0 [] 0).2.1, fun _ => 0⟩ (Instr.sstep i X.S)).length ≤ 1024
       · rw [if_pos hA]
         simp only
         by_cases hG : i.cost f ≤ s.gasAvailable
@@ -550,30 +550,30 @@ theorem xsrun_eq_xrun (f : Fork) (s0 : State) : ∀ (b : XBlock) (X X' : XSState
           refine ⟨hE, hR, wf_sym (wf_ensure hW), hA.1, ?_, ?_, hGl, hgd, ?_⟩
           · have hl := hA.2
             rw [conc_length] at hl
-            simp only [sstep, ensure] at hl hA ⊢
+            simp only [Instr.sstep, ensure] at hl hA ⊢
             omega
           · simp only; omega
           · exact ⟨_, by rw [hs]; simp only [Nat.sub_sub]; rw [Nat.add_right_comm]⟩
         · rw [if_neg hG]
           simp only [Option.map_none, Option.bind_none]
-          exact (XFinal_none_of_fail h2 hGl (fun ⟨_, _, c3, _⟩ => by simp only at c3; omega)).symm
+          exact (EffFinal_none_of_fail h2 hGl (fun ⟨_, _, c3, _⟩ => by simp only at c3; omega)).symm
       · rw [if_neg hA]
         simp only [Option.map_none, Option.bind_none]
-        refine (XFinal_none_of_fail h2 hGl ?_).symm
+        refine (EffFinal_none_of_fail h2 hGl ?_).symm
         intro ⟨c1, c2, _⟩
         apply hA
         refine ⟨c1, ?_⟩
         rw [conc_length]
-        simp only [sstep, ensure] at c1 c2 ⊢
+        simp only [Instr.sstep, ensure] at c1 c2 ⊢
         omega
-    | tag k => simp [XInstr.isTag] at hnt
+    | tag k => simp [EffInstr.isTag] at hnt
     | mem m =>
-      simp only [xsstep] at h1
+      simp only [EffInstr.sstep] at h1
       split at h1 <;> try contradiction
       next hms =>
       simp only [Option.some.injEq] at h1; subst h1
       have hav : m.toOp.availableInFork f = true := hms
-      simp only [XInstr.exec, XInstr.toOp, hav, if_true, XInstr.effect]
+      simp only [EffInstr.exec, EffInstr.toOp, hav, if_true, EffInstr.effect]
       rw [MemOp.exec_eq m s]
       have hguard : m.guard s s.gasAvailable = m.guard (effRun s0 s0.stack X.E s0 [] 0).1
           (s0.gasAvailable - X.sc - (effRun s0 s0.stack X.E s0 [] 0).2.2) := by
@@ -621,7 +621,7 @@ theorem xsrun_eq_xrun (f : Fork) (s0 : State) : ∀ (b : XBlock) (X X' : XSState
           rotate_left
           · rw [if_neg (fun h => hGd h.2.2.2)]
             simp only [Option.map_none, Option.bind_none]
-            refine (XFinal_none_of_fail h2 hGl1 ?_).symm
+            refine (EffFinal_none_of_fail h2 hGl1 ?_).symm
             intro ⟨_, _, _, c4⟩
             rw [hgd1] at c4
             simp only [Bool.and_eq_true] at c4
@@ -667,7 +667,7 @@ theorem xsrun_eq_xrun (f : Fork) (s0 : State) : ∀ (b : XBlock) (X X' : XSState
               rw [hstack, hsg, hcost, Nat.sub_sub, Nat.sub_sub]⟩
         · rw [if_neg (fun h => hB ⟨h.2.1, h.2.2.1⟩)]
           simp only [Option.map_none, Option.bind_none]
-          refine (XFinal_none_of_fail h2 hGl1 ?_).symm
+          refine (EffFinal_none_of_fail h2 hGl1 ?_).symm
           intro ⟨_, c2, c3, _⟩
           apply hB
           simp only [hg1] at c3
@@ -679,7 +679,7 @@ theorem xsrun_eq_xrun (f : Fork) (s0 : State) : ∀ (b : XBlock) (X X' : XSState
           rw [hss, conc_length]; dsimp only; omega
         rw [if_neg (fun h => hshort h.1)]
         simp only [Option.map_none, Option.bind_none]
-        refine (XFinal_none_of_fail h2 hGl1 ?_).symm
+        refine (EffFinal_none_of_fail h2 hGl1 ?_).symm
         intro ⟨c1, _, _⟩
         exact hd c1
 
@@ -696,8 +696,8 @@ def gasOk : List (MemOp × List Term) → List Nat → List Nat → Bool
 /-- Translation validation for effect blocks: same effects (normalised arguments) in the
     same order, same normalised stack result, no deeper reads, no less stack room, no more
     stack-instruction gas, and none more before any SSTORE. -/
-def xcheck (f : Fork) (b b' : XBlock) : Bool :=
-  match xlift f b, xlift f b' with
+def EffBlock.check (f : Fork) (b b' : EffBlock) : Bool :=
+  match EffBlock.lift f b, EffBlock.lift f b' with
   | some X, some X' =>
     normE X.E == normE X'.E && decide (X'.S.d ≤ X.S.d) &&
     decide (X.S.slack + ((X.S.d : Int) - X'.S.d) ≤ X'.S.slack) && decide (X'.sc ≤ X.sc) &&
@@ -728,19 +728,19 @@ theorem conc_eq_of_norm {ρ : Ctx} {S S' : SState} (hd : S'.d ≤ S.d) (hl : S.d
     rw [List.drop_drop]; congr 2; omega
   rw [hdrop, ← hv, ← List.append_assoc, ← List.map_append, eval_eq_of_norm_eq hts]
 
-theorem XInv_init (s0 : State) (hl : s0.stack.length ≤ 1024) : XInv s0 XSState.init s0 := by
-  refine ⟨⟨rfl, rfl, rfl⟩, rfl, fun t ht => by simp [XSState.init, SState.init] at ht,
-    by simp [XSState.init, SState.init], by simp [XSState.init, SState.init]; omega,
-    by simp [XSState.init, effRun], rfl, rfl, s0.pc, ?_⟩
-  simp [XSState.init, effRun, conc, SState.init]
+theorem EffInv_init (s0 : State) (hl : s0.stack.length ≤ 1024) : EffInv s0 EffSState.init s0 := by
+  refine ⟨⟨rfl, rfl, rfl⟩, rfl, fun t ht => by simp [EffSState.init, SState.init] at ht,
+    by simp [EffSState.init, SState.init], by simp [EffSState.init, SState.init]; omega,
+    by simp [EffSState.init, effRun], rfl, rfl, s0.pc, ?_⟩
+  simp [EffSState.init, effRun, conc, SState.init]
 
-theorem xlift_G {f : Fork} {b : XBlock} {X : XSState} (h : xlift f b = some X) :
+theorem EffBlock.lift_G {f : Fork} {b : EffBlock} {X : EffSState} (h : EffBlock.lift f b = some X) :
     X.G.length = X.E.length := by
-  have := xsrun_mono b XSState.init X h
+  have := EffBlock.srun_mono b EffSState.init X h
   obtain ⟨-, -, -, E2, G2, hE, hG⟩ := this
   have h2 : E2.length = G2.length := by
-    have := xsrun_lengths b XSState.init X rfl h
-    rw [hE, hG] at this; simpa [XSState.init] using this.symm
-  rw [hE, hG]; simp [XSState.init, h2]
+    have := EffBlock.srun_lengths b EffSState.init X rfl h
+    rw [hE, hG] at this; simpa [EffSState.init] using this.symm
+  rw [hE, hG]; simp [EffSState.init, h2]
 
 end EvmOpt

@@ -1,4 +1,4 @@
-import EvmOpt.XOpt
+import EvmOpt.EffOpt
 
 namespace EvmOpt
 open EvmSemantics EvmSemantics.EVM
@@ -6,7 +6,7 @@ open EvmSemantics EvmSemantics.EVM
 /-- An assembly item: a supported instruction, an assembler constant (`PUSH [tag] 5`, …,
     kept as text), or anything else (kept verbatim; a barrier). -/
 inductive Item
-  | ins (i : XInstr)
+  | ins (i : EffInstr)
   | ptag (s : String)
   | other (s : String)
   deriving Repr, Inhabited
@@ -59,7 +59,7 @@ def memNames : List (String × MemOp) :=
    ("SSTORE", .SSTORE), ("TLOAD", .TLOAD), ("TSTORE", .TSTORE), ("KECCAK256", .KECCAK256),
    ("SHA3", .KECCAK256)]
 
-def xopName? (s : String) : Option XInstr :=
+def effOpName? (s : String) : Option EffInstr :=
   match opName? s with
   | some i => some (.base i)
   | none => (memNames.lookup s).map .mem
@@ -92,7 +92,7 @@ partial def parseTokens : List String → List Item
                      else .other s!"{t} {v}" :: parseTokens rest'
         | none => .other s!"{t} {v}" :: parseTokens rest'
       | _, _ => .other t :: parseTokens rest
-    else match xopName? t with
+    else match effOpName? t with
       | some i => .ins i :: parseTokens rest
       | none => .other t :: parseTokens rest
 end
@@ -114,7 +114,7 @@ def Instr.show : Instr → String
   | .op o => ((arithNames.find? (·.2 == o)).map (·.1)).getD "?"
   | .env e => ((envNames.find? (·.2 == e)).map (·.1)).getD "?"
 
-def XInstr.show : XInstr → String
+def EffInstr.show : EffInstr → String
   | .base i => i.show
   | .mem m => ((memNames.find? (·.2 == m)).map (·.1)).getD "?"
   | .tag k => s!"PUSH [tag?] {k}"
@@ -125,7 +125,7 @@ def Item.show : Item → String
   | .other s => s
 
 /-- Number assembler constants by their text: equal text, equal tag. -/
-def tagItems (tbl : List String) (items : List Item) : Option (XBlock × List String) :=
+def tagItems (tbl : List String) (items : List Item) : Option (EffBlock × List String) :=
   items.foldlM (fun (b, t) it => match it with
     | .ins x => some (b ++ [x], t)
     | .ptag s => match t.idxOf? s with
@@ -133,7 +133,7 @@ def tagItems (tbl : List String) (items : List Item) : Option (XBlock × List St
       | none => some (b ++ [.tag t.length], t ++ [s])
     | .other _ => none) ([], tbl)
 
-def untag (tbl : List String) (b : XBlock) : List Item :=
+def untag (tbl : List String) (b : EffBlock) : List Item :=
   b.map fun | .tag k => .ptag (tbl.getD k "PUSH ?") | x => .ins x
 
 /-- Maximal runs of supported instructions and assembler constants, separated by barriers. -/
@@ -148,13 +148,13 @@ def runs : List Item → List (Sum (List Item) String)
 def optimizeItems (f : Fork) (items : List Item) : List Item :=
   (runs items).flatMap fun
     | .inl r => match tagItems [] r with
-      | some (b, tbl) => untag tbl (optimizeX f b)
+      | some (b, tbl) => untag tbl (EffBlock.optimize f b)
       | none => r
     | .inr s => [.other s]
 
 def itemsCost (f : Fork) (items : List Item) : Nat :=
   (runs items).foldl (fun acc r => match r with
-    | .inl r => acc + ((tagItems [] r).map (xcost f ·.1)).getD 0
+    | .inl r => acc + ((tagItems [] r).map (EffBlock.cost f ·.1)).getD 0
     | .inr _ => acc) 0
 
 def itemsSize (items : List Item) : Nat :=

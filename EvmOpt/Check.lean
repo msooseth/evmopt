@@ -6,23 +6,23 @@ open EvmSemantics EvmSemantics.EVM
 
 /-- Translation validation: `b'` computes the same stack as `b` from every input on which
     `b` succeeds, at no higher gas. -/
-def check (f : Fork) (b b' : Block) : Bool :=
-  match lift f b, lift f b' with
+def StackBlock.check (f : Fork) (b b' : StackBlock) : Bool :=
+  match StackBlock.lift f b, StackBlock.lift f b' with
   | some S, some S' =>
     decide (S'.d ≤ S.d) && decide (S.slack + ((S.d : Int) - S'.d) ≤ S'.slack) &&
-    decide (cost f b' ≤ cost f b) &&
+    decide (StackBlock.cost f b' ≤ StackBlock.cost f b) &&
     (S.ts.map norm == (S'.ts ++ vars S'.d (S.d - S'.d)).map norm)
   | _, _ => false
 
 theorem conc_init (ρ : Ctx) : conc ρ SState.init = ρ.stk := by
   simp [conc, SState.init]
 
-theorem run_eq_lift {f : Fork} {σ : State} {b : Block} {stk : List UInt256} (hl : stk.length ≤ 1024) :
-    run f σ b stk = match lift f b with
+theorem StackBlock.run_eq_lift {f : Fork} {σ : State} {b : StackBlock} {stk : List UInt256} (hl : stk.length ≤ 1024) :
+    StackBlock.run f σ b stk = match StackBlock.lift f b with
       | none => none
       | some S => if S.d ≤ stk.length ∧ (stk.length : Int) - S.d ≤ S.slack
                   then some (conc ⟨σ, stk, [], fun _ => 0⟩ S) else none := by
-  have := srun_eq_run f ⟨σ, stk, [], fun _ => 0⟩ b SState.init (by simp [SState.init])
+  have := StackBlock.srun_eq_run f ⟨σ, stk, [], fun _ => 0⟩ b SState.init (by simp [SState.init])
     (by simp [SState.init]; omega)
   rwa [conc_init] at this
 
@@ -32,22 +32,22 @@ theorem eval_eq_of_norm_eq {ρ : Ctx} {l1 l2 : List Term}
     intro l; simp [norm_eval]
   rw [e l1, e l2, h]
 
-theorem check_sound {f : Fork} {σ : State} {b b' : Block} {stk r : List UInt256}
-    (hc : check f b b' = true) (hl : stk.length ≤ 1024) (hr : run f σ b stk = some r) :
-    run f σ b' stk = some r ∧ cost f b' ≤ cost f b := by
-  unfold check at hc
+theorem StackBlock.check_sound {f : Fork} {σ : State} {b b' : StackBlock} {stk r : List UInt256}
+    (hc : StackBlock.check f b b' = true) (hl : stk.length ≤ 1024) (hr : StackBlock.run f σ b stk = some r) :
+    StackBlock.run f σ b' stk = some r ∧ StackBlock.cost f b' ≤ StackBlock.cost f b := by
+  unfold StackBlock.check at hc
   split at hc <;> try contradiction
   next S S' hS hS' =>
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
   obtain ⟨⟨⟨hd, hsl⟩, hcost⟩, hts⟩ := hc
-  rw [run_eq_lift hl, hS] at hr
+  rw [StackBlock.run_eq_lift hl, hS] at hr
   simp only at hr
   split at hr <;> try contradiction
   next hcond =>
   simp only [Option.some.injEq] at hr
   subst hr
   refine ⟨?_, hcost⟩
-  rw [run_eq_lift hl, hS']
+  rw [StackBlock.run_eq_lift hl, hS']
   simp only
   rw [if_pos ⟨by omega, by omega⟩]
   congr 1

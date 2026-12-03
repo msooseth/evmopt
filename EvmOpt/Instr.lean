@@ -226,14 +226,6 @@ def StackBlock.run (f : Fork) (σ : State) : StackBlock → List UInt256 → Opt
   | [], stk => some stk
   | i :: b, stk => (i.exec f σ stk).bind (StackBlock.run f σ b)
 
-theorem StackBlock.run_congr {f : Fork} {σ σ' : State} (h : EnvEq σ σ') (b : StackBlock) (stk : List UInt256) :
-    StackBlock.run f σ b stk = StackBlock.run f σ' b stk := by
-  induction b generalizing stk with
-  | nil => rfl
-  | cons i b ih =>
-    have e : StackBlock.run f σ b = StackBlock.run f σ' b := funext ih
-    simp [StackBlock.run, Instr.exec, Instr.stackOp_congr h, e]
-
 def StackBlock.cost (f : Fork) : StackBlock → Nat
   | [] => 0
   | i :: b => i.cost f + StackBlock.cost f b

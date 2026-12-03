@@ -18,6 +18,10 @@ Markers: `[todo]`, `[wip]`, `[done]`.
   normalises both, and compares terms, input depth, stack-limit slack, gas and fork
   availability. Algebraic rules live in the normaliser, each with an eval-preservation
   proof. A candidate the checker rejects is replaced by the original block.
+- **One checker:** `EffBlock.check`. A stack-only block is an effect block without effects, so
+  `StackBlock.check b b'` is `EffBlock.check` on `b.map .base`. The stack-only proofs of
+  Stages 1-3 were removed once the effect-block proofs (Stage 8) covered them; on the
+  corpus both checkers agreed on all 45,317 stack-only pairs before the switch.
 - **Guarantee (per block `B` rewritten to `B'`):** from any state with ≤ 1024 stack items
   where `B` runs to its end without an exception, `B'` also runs to its end and reaches
   the same state, except `pc`, code, and more-or-equal remaining gas.
@@ -38,20 +42,20 @@ Lake project `EvmOpt` requiring `evm-semantics` (local path).
 - [done] `Instr` (PUSH0–32, DUPn, SWAPn, POP, `ArithOp`), `exec`, `StackBlock.run`, `StackBlock.cost`, `StackBlock.encode`.
 - [done] Decoding: code bytes at `pc` = `StackBlock.encode B` ⇒ `decodeAt` yields `B`'s instructions.
 - [done] `Instr.exec_step`: one instruction is one `Step`.
-- [done] `StackBlock.run_spec`: `StackBlock.run B s.stack = some stk'` + gas ⇒ `Steps s (blockPost s B stk')`.
+- [done] `StackBlock.run_spec`: `StackBlock.run B s.stack = some stk'` + gas ⇒ `Steps`; removed,
+  superseded by `EffBlock.run_spec`.
 - [todo] Differential test of `StackBlock.run` vs. iterated `stepF` on random blocks/stacks.
 
 ### 2. Symbolic lift (SFS) [done]
 - [done] `Term` (vars, consts, `app1/2/3`), symbolic stack `SState` (terms, input depth,
   stack-limit slack), `Instr.sstep`, `StackBlock.srun`, `StackBlock.lift`.
-- [done] `StackBlock.srun_eq_run`: concrete `StackBlock.run` on `conc stk S` = `conc stk` of the symbolic result,
-  with exactly matching underflow/overflow conditions.
+- [done] `StackBlock.srun_eq_run`: concrete run = symbolic result, with exactly matching
+  underflow/overflow conditions; removed, superseded by `EffBlock.srun_eq_run`.
 
 ### 3. Trusted checker [done]
 - [done] `StackBlock.check f B B'`: normalised terms equal (padding the shallower side with vars),
-  `d' ≤ d`, slack condition, `StackBlock.cost B' ≤ StackBlock.cost B`.
-- [done] `StackBlock.check_sound`: `StackBlock.check = true` ∧ `StackBlock.run B stk = some r` ⇒ `StackBlock.run B' stk = some r`;
-  composed with `StackBlock.run_spec` this is the guarantee above.
+  `d' ≤ d`, slack condition, no more gas; now `EffBlock.check` on base instructions.
+- [done] `StackBlock.check_sound`; removed with the separate stack checker (see Decisions).
 - [done] `optimizeWith`/`optimizeWith_steps` (stack-only end-to-end on `Steps`); removed once
   unused, superseded by `EffBlock.optimize_spec` (Stage 8). `Checks.lean` pins axioms.
 

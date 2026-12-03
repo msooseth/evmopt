@@ -1,5 +1,6 @@
 import EvmOpt.Mem
-import EvmOpt.Check
+import EvmOpt.Lift
+import EvmOpt.Norm
 
 /-! Symbolic execution of blocks with effects. Effects (memory, storage, transient storage,
     KECCAK) are kept in order with their symbolic arguments; load and KECCAK results become
@@ -665,6 +666,10 @@ def EffBlock.check (f : Fork) (b b' : EffBlock) : Bool :=
     gasOk X.E X.G X'.G &&
     (X.S.ts.map norm == (X'.S.ts ++ vars X'.S.d (X.S.d - X'.S.d)).map norm)
   | _, _ => false
+
+/-- A stack-only block is an effect block without effects; one checker serves both. -/
+def StackBlock.check (f : Fork) (b b' : StackBlock) : Bool :=
+  EffBlock.check f (b.map .base) (b'.map .base)
 
 theorem conc_eq_of_norm {ρ : Ctx} {S S' : SState} (hd : S'.d ≤ S.d) (hl : S.d ≤ ρ.stk.length)
     (hts : S.ts.map norm = (S'.ts ++ vars S'.d (S.d - S'.d)).map norm) :

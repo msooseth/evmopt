@@ -1,4 +1,4 @@
-import EvmOpt.Check
+import EvmOpt.MemLift
 
 namespace EvmOpt
 open EvmSemantics EvmSemantics.EVM

@@ -114,8 +114,8 @@ Per contract: [`benchmark-details.md`](benchmark-details.md); to reproduce, see 
 ## Layout
 
 - `EvmOpt/` — the optimizer. Trusted (proven): `Instr`, `Decode`, `Sound`, `Term`, `Lift`,
-  `Norm`, `Check`, `Peephole`, `Mem`, `MemLift`, `MemTags`. Untrusted candidate generators:
-  `Rules`, `Search`, `EffOpt`. Frontend: `Asm`, `SolcAsm`, `Main.lean`.
+  `Norm`, `Mem`, `MemLift`, `MemTags`, and `EffOpt`'s soundness proof. Untrusted candidate
+  generators: `Peephole`, `Rules`, `Search`, `EffOpt`. Frontend: `Asm`, `SolcAsm`, `Main.lean`.
 - `Checks.lean` — axiom pins of the headline theorems.
 - `Tests/` — `#guard` regression tests, kernel-checked gasol counterexamples.
 - `scripts/` — `benchmark.py`, `run_gasol.py`, `gasol_tmp.py`, `gasol_diff.sh`.

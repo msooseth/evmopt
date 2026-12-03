@@ -74,14 +74,7 @@ def body (b : List Item) : List Item :=
 
 /-- Why `StackBlock.check` rejected, for the report. -/
 def StackBlock.checkReason (f : Fork) (b b' : StackBlock) : String :=
-  match StackBlock.lift f b, StackBlock.lift f b' with
-  | none, _ => "original not liftable"
-  | _, none => "candidate not liftable"
-  | some S, some S' =>
-    if S'.d > S.d then s!"candidate reads deeper ({S'.d} > {S.d})"
-    else if S.slack + ((S.d : Int) - S'.d) > S'.slack then "candidate needs more stack room"
-    else if StackBlock.cost f b' > StackBlock.cost f b then s!"candidate costs more ({StackBlock.cost f b'} > {StackBlock.cost f b})"
-    else "terms differ after normalisation"
+  EffBlock.checkReason f (b.map .base) (b'.map .base)
 
 def mix (x : UInt64) : UInt64 :=
   let x := x ^^^ (x <<< 13)

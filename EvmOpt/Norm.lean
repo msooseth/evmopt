@@ -525,4 +525,10 @@ theorem norm_eval (ρ : Ctx) : ∀ t : Term, (norm t).eval ρ = t.eval ρ
   | .eff _ => rfl
   | .tag _ => rfl
 
+theorem eval_eq_of_norm_eq {ρ : Ctx} {l1 l2 : List Term}
+    (h : l1.map norm = l2.map norm) : l1.map (·.eval ρ) = l2.map (·.eval ρ) := by
+  have e : ∀ l : List Term, l.map (·.eval ρ) = (l.map norm).map (·.eval ρ) := by
+    intro l; simp [norm_eval]
+  rw [e l1, e l2, h]
+
 end EvmOpt

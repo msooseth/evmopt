@@ -10,21 +10,37 @@ open EvmSemantics EvmSemantics.EVM
 def normE (E : List (MemOp × List Term)) : List (MemOp × List Term) :=
   E.map fun e => (e.1, e.2.map norm)
 
-/-- At every gas-dependent effect (SSTORE) the candidate has spent no more static gas. -/
-def gasOk : List (MemOp × List Term) → List Nat → List Nat → Bool
-  | e :: E, g :: G, g' :: G' => (!e.1.gasDep || decide (g' ≤ g)) && gasOk E G G'
-  | [], [], [] => true
-  | _, _, _ => false
+/-- The offset of an MSTORE to a constant address. -/
+def constStore : MemOp × List Term → Option UInt256
+  | (.MSTORE, [.const a, _]) => some a
+  | _ => none
 
-/-- Accepts `b'` only if it has the same effects (normalised arguments) in the same order,
-    the same normalised stack result, no deeper reads, no less stack room, no more
-    stack-instruction gas, and none more before any SSTORE. -/
+/-- Two MSTOREs to constant addresses whose 32-byte ranges are disjoint: they commute. -/
+def storesCommute (e f : MemOp × List Term) : Bool :=
+  match constStore e, constStore f with
+  | some a, some b => decide (a.toNat + 32 ≤ b.toNat) || decide (b.toNat + 32 ≤ a.toNat)
+  | _, _ => false
+
+/-- The effect lists (normalised) agree up to swapping adjacent commuting stores, and at every
+    gas-dependent effect (SSTORE) the candidate has spent no more static gas. -/
+def effMatch : List (MemOp × List Term) → List (MemOp × List Term) → List Nat → List Nat → Bool
+  | e :: E, e' :: E', g :: G, g' :: G' =>
+    (e == e' && (!e.1.gasDep || decide (g' ≤ g)) && effMatch E E' G G') ||
+    (match E, E', G, G' with
+     | f :: E, f' :: E', _ :: G, _ :: G' =>
+       e == f' && f == e' && storesCommute e f && effMatch E E' G G'
+     | _, _, _, _ => false)
+  | [], [], [], [] => true
+  | _, _, _, _ => false
+
+/-- Accepts `b'` only if it has the same effects (normalised arguments) in the same order up to
+    swapping commuting stores, the same normalised stack result, no deeper reads, no less
+    stack room, no more stack-instruction gas, and none more before any SSTORE. -/
 def EffBlock.check (f : Fork) (b b' : EffBlock) : Bool :=
   match EffBlock.lift f b, EffBlock.lift f b' with
   | some X, some X' =>
-    normE X.E == normE X'.E && decide (X'.S.d ≤ X.S.d) &&
+    effMatch (normE X.E) (normE X'.E) X.G X'.G && decide (X'.S.d ≤ X.S.d) &&
     decide (X.S.slack + ((X.S.d : Int) - X'.S.d) ≤ X'.S.slack) && decide (X'.sc ≤ X.sc) &&
-    gasOk X.E X.G X'.G &&
     (X.S.ts.map norm == (X'.S.ts ++ vars X'.S.d (X.S.d - X'.S.d)).map norm)
   | _, _ => false
 
@@ -172,71 +188,243 @@ theorem assemble_noTags (ρ : Nat → List UInt8) (b : EffBlock) :
   obtain ⟨y, -, rfl⟩ := hx
   cases y <;> rfl
 
-/-- `effRun` only sees its arguments' values. -/
-theorem effRun_congr (σ0 : State) (stk0 : List UInt256) :
-    ∀ (E1 E2 : List (MemOp × List Term)) (t : State) (R : List UInt256) (g : Nat),
-    E1.map (·.1) = E2.map (·.1) →
-    (∀ (i : Nat) (h1 : i < E1.length) (h2 : i < E2.length) (R' : List UInt256),
-      E1[i].2.map (·.eval ⟨σ0, stk0, R', fun _ => 0⟩) =
-        E2[i].2.map (·.eval ⟨σ0, stk0, R', fun _ => 0⟩)) →
-    effRun σ0 stk0 E1 t R g = effRun σ0 stk0 E2 t R g
-  | [], [], _, _, _, _, _ => rfl
-  | [], _ :: _, _, _, _, h, _ => by simp at h
-  | _ :: _, [], _, _, _, h, _ => by simp at h
-  | (m1, a1) :: E1, (m2, a2) :: E2, t, R, g, hm, ha => by
-    simp only [List.map_cons, List.cons.injEq] at hm
-    obtain ⟨rfl, hm⟩ := hm
-    have h0 := ha 0 (by simp) (by simp) R
-    simp only [List.getElem_cons_zero] at h0
-    simp only [effRun, h0]
-    apply effRun_congr σ0 stk0 E1 E2 _ _ _ hm
-    intro i h1 h2 R'
-    have := ha (i + 1) (by simp; omega) (by simp; omega) R'
-    simpa using this
-
-theorem effGuard_congr (σ0 : State) (stk0 : List UInt256) (g0 : Nat) :
-    ∀ (E1 E2 : List (MemOp × List Term)) (G1 G2 : List Nat) (t : State) (R : List UInt256)
-      (g : Nat),
-    E1.map (·.1) = E2.map (·.1) →
-    (∀ (i : Nat) (h1 : i < E1.length) (h2 : i < E2.length) (R' : List UInt256),
-      E1[i].2.map (·.eval ⟨σ0, stk0, R', fun _ => 0⟩) =
-        E2[i].2.map (·.eval ⟨σ0, stk0, R', fun _ => 0⟩)) →
-    gasOk E1 G1 G2 = true →
-    effGuard σ0 stk0 g0 E1 G1 t R g = true → effGuard σ0 stk0 g0 E2 G2 t R g = true
-  | [], [], _, _, _, _, _, _, _, _, _ => by simp [effGuard]
-  | [], _ :: _, _, _, _, _, _, h, _, _, _ => by simp at h
-  | _ :: _, [], _, _, _, _, _, h, _, _, _ => by simp at h
-  | (m1, a1) :: E1, (m2, a2) :: E2, [], _, _, _, _, _, _, hg, _ => by simp [gasOk] at hg
-  | (m1, a1) :: E1, (m2, a2) :: E2, _ :: _, [], _, _, _, _, _, hg, _ => by simp [gasOk] at hg
-  | (m1, a1) :: E1, (m2, a2) :: E2, g1 :: G1, g2 :: G2, t, R, g, hm, ha, hg, h => by
-    simp only [List.map_cons, List.cons.injEq] at hm
-    obtain ⟨rfl, hm⟩ := hm
-    have h0 := ha 0 (by simp) (by simp) R
-    simp only [List.getElem_cons_zero] at h0
-    simp only [gasOk, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true,
-      decide_eq_true_eq] at hg
-    simp only [effGuard, Bool.and_eq_true, h0] at h ⊢
-    refine ⟨?_, effGuard_congr σ0 stk0 g0 E1 E2 G1 G2 _ _ _ hm ?_ hg.2 h.2⟩
-    · rcases hg.1 with hd | hle
-      · rw [MemOp.guard_indep m1 hd t _ (g0 - g1 - g)]; exact h.1
-      · exact MemOp.guard_mono m1 t (by omega) h.1
-    · intro i h1 h2 R'
-      have := ha (i + 1) (by simp; omega) (by simp; omega) R'
-      simpa using this
-
-theorem gasOk_map (F : MemOp × List Term → List Term) :
-    ∀ (E : List (MemOp × List Term)) (G G' : List Nat),
-    gasOk (E.map fun e => (e.1, F e)) G G' = gasOk E G G'
-  | [], [], [] => rfl
-  | [], [], _ :: _ => rfl
-  | [], _ :: _, _ => rfl
-  | _ :: _, [], _ => rfl
-  | _ :: _, _ :: _, [] => rfl
-  | e :: E, g :: G, g' :: G' => by simp only [List.map_cons, gasOk, gasOk_map F E G G']
-
 theorem conc_subst (v : Nat → UInt256) (ρ : Ctx) (S : SState) :
     conc ρ (S.subst v) = conc { ρ with tags := v } S := by
   simp [conc, SState.subst, Term.eval_subst]
+
+section
+open EvmSemantics.MachineState
+
+theorem ByteArray.ext_getD {x y : ByteArray} (hs : x.size = y.size)
+    (h : ∀ i : Nat, x[i]?.getD 0 = y[i]?.getD 0) : x = y := by
+  apply ByteArray.ext
+  apply Array.ext hs
+  intro i h1 h2
+  have := h i
+  have e1 : x[i]? = x.data[i]? := rfl
+  have e2 : y[i]? = y.data[i]? := rfl
+  rw [e1, e2, Array.getElem?_eq_getElem h1, Array.getElem?_eq_getElem h2] at this
+  exact this
+
+theorem writeBytes_comm (m X Y : ByteArray) (a b : Nat) (hx : 0 < X.size) (hy : 0 < Y.size)
+    (hd : a + X.size ≤ b ∨ b + Y.size ≤ a) :
+    writeBytes (writeBytes m X a) Y b = writeBytes (writeBytes m Y b) X a := by
+  apply ByteArray.ext_getD
+  · simp only [writeBytes_size]; simp only [Nat.pos_iff_ne_zero.mp hx, Nat.pos_iff_ne_zero.mp hy,
+      if_false]; omega
+  · intro i
+    simp only [writeBytes_getElem?_getD]
+    split <;> split <;> first | rfl | omega
+
+theorem natToBytesPadded_size (n w : Nat) : (Data.Bytes.natToBytesPadded n w).size = w := by
+  simp [Data.Bytes.natToBytesPadded, ByteArray.size]
+
+theorem activeWordsAfter_comm (c a b sa sb : Nat) :
+    activeWordsAfter (activeWordsAfter c a sa) b sb = activeWordsAfter (activeWordsAfter c b sb) a sa := by
+  unfold activeWordsAfter
+  dsimp only
+  simp only [Nat.max_def]
+  repeat' split
+  all_goals omega
+
+theorem activeWordsAfter_lt (c a : Nat) (hc : c < UInt256.size) (ha : a < UInt256.size) :
+    activeWordsAfter c a 32 < UInt256.size := by
+  unfold activeWordsAfter
+  have : UInt256.size = 2 ^ 256 := rfl
+  dsimp only
+  simp only [Nat.max_def]
+  repeat' split
+  all_goals omega
+
+theorem memCost_mono {a b : Nat} (h : a ≤ b) : memCost a ≤ memCost b := by
+  unfold memCost
+  have := Nat.pow_le_pow_left h 2
+  have := Nat.div_le_div_right (c := 512) this
+  omega
+
+theorem le_activeWordsAfter (c a s : Nat) : c ≤ activeWordsAfter c a s := by
+  unfold activeWordsAfter; dsimp only; simp only [Nat.max_def]; repeat' split
+  all_goals omega
+
+theorem mstore_swap_state (t : State) (a x b y : UInt256)
+    (hd : a.toNat + 32 ≤ b.toNat ∨ b.toNat + 32 ≤ a.toNat) :
+    (MemOp.MSTORE.apply [b, y] (MemOp.MSTORE.apply [a, x] t).2).2 =
+      (MemOp.MSTORE.apply [a, x] (MemOp.MSTORE.apply [b, y] t).2).2 := by
+  have hc := t.activeWords.toNat_lt
+  have ha := a.toNat_lt
+  have hb := b.toNat_lt
+  simp only [MemOp.apply, State.activeWordsAfterUInt256]
+  rw [UInt256.toNat_ofNat_small (activeWordsAfter_lt _ _ hc ha),
+    UInt256.toNat_ofNat_small (activeWordsAfter_lt _ _ hc hb), activeWordsAfter_comm,
+    writeBytes_comm _ _ _ _ _ (by rw [natToBytesPadded_size]; omega)
+      (by rw [natToBytesPadded_size]; omega) (by simp only [natToBytesPadded_size]; omega)]
+
+theorem mstore_swap_cost (t : State) (a x b y : UInt256) :
+    MemOp.MSTORE.costAt [a, x] t + MemOp.MSTORE.costAt [b, y] (MemOp.MSTORE.apply [a, x] t).2 =
+      MemOp.MSTORE.costAt [b, y] t + MemOp.MSTORE.costAt [a, x] (MemOp.MSTORE.apply [b, y] t).2 := by
+  have hc := t.activeWords.toNat_lt
+  have ha := a.toNat_lt
+  have hb := b.toNat_lt
+  simp only [MemOp.costAt, MemOp.apply, Gas.mstoreTotal, State.activeWordsAfterUInt256,
+    memExpansionDelta]
+  rw [UInt256.toNat_ofNat_small (activeWordsAfter_lt _ _ hc ha),
+    UInt256.toNat_ofNat_small (activeWordsAfter_lt _ _ hc hb), activeWordsAfter_comm _ b.toNat]
+  have h1 := le_activeWordsAfter t.activeWords.toNat a.toNat 32
+  have h2 := le_activeWordsAfter t.activeWords.toNat b.toNat 32
+  have h3 := le_activeWordsAfter (activeWordsAfter t.activeWords.toNat a.toNat 32) b.toNat 32
+  have h4 := le_activeWordsAfter (activeWordsAfter t.activeWords.toNat b.toNat 32) a.toNat 32
+  rw [activeWordsAfter_comm] at h4
+  have := memCost_mono h1; have := memCost_mono h2; have := memCost_mono h3; have := memCost_mono h4
+  omega
+
+end
+
+def EffRep (σ0 : State) (stk0 : List UInt256) (v : Nat → UInt256) :
+    List (MemOp × List Term) → List (MemOp × List Term) → Prop
+  | e :: E, n :: N => e.1 = n.1 ∧
+      (∀ R, e.2.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) = n.2.map (·.eval ⟨σ0, stk0, R, v⟩)) ∧
+      EffRep σ0 stk0 v E N
+  | [], [] => True
+  | _, _ => False
+
+theorem Term.eval_effs_zero (σ : State) (stk R : List UInt256) (v : Nat → UInt256) (t : Term) :
+    t.eval ⟨σ, stk, R ++ [0], v⟩ = t.eval ⟨σ, stk, R, v⟩ := by
+  have hg : ∀ i, (R ++ [0]).getD i 0 = R.getD i 0 := by
+    intro i
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_append]
+    split
+    · rfl
+    · rw [List.getElem?_eq_none (by omega : R.length ≤ i)]
+      cases h : [(0 : UInt256)][i - R.length]? <;> simp_all [List.getElem?_cons]
+  induction t <;> simp_all [Term.eval]
+
+theorem constStore_vals {σ0 : State} {stk0 : List UInt256} {v : Nat → UInt256}
+    {e n : MemOp × List Term} {a : UInt256} (hn : constStore n = some a) (h1 : e.1 = n.1)
+    (h2 : ∀ R, e.2.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) = n.2.map (·.eval ⟨σ0, stk0, R, v⟩)) :
+    e.1 = .MSTORE ∧ ∃ w : Term, ∀ R, e.2.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) =
+      [a, w.eval ⟨σ0, stk0, R, v⟩] := by
+  unfold constStore at hn
+  split at hn <;> try contradiction
+  next w =>
+  simp only [Option.some.injEq] at hn; subst hn
+  exact ⟨h1, w, fun R => by rw [h2 R]; rfl⟩
+
+theorem effMatch_sound_aux (σ0 : State) (stk0 : List UInt256) (v : Nat → UInt256) (g0 : Nat) :
+    ∀ (k : Nat) (N N' : List (MemOp × List Term)) (G G' : List Nat) (E E' : List (MemOp × List Term))
+      (t : State) (R : List UInt256) (g : Nat), N.length ≤ k →
+    effMatch N N' G G' = true → EffRep σ0 stk0 v E N → EffRep σ0 stk0 v E' N' →
+    effRun σ0 stk0 E t R g = effRun σ0 stk0 E' t R g ∧
+      (effGuard σ0 stk0 g0 E G t R g = true → effGuard σ0 stk0 g0 E' G' t R g = true)
+  | _, [], N', G, G', E, E', _, _, _, _, hm, hr, hr' => by
+    rcases N' with _ | ⟨_, _⟩ <;> rcases G with _ | ⟨_, _⟩ <;> rcases G' with _ | ⟨_, _⟩ <;>
+      simp [effMatch] at hm
+    rcases E with _ | ⟨_, _⟩ <;> rcases E' with _ | ⟨_, _⟩ <;> simp [EffRep] at hr hr'
+    exact ⟨rfl, fun _ => by simp [effGuard]⟩
+  | 0, _ :: _, _, _, _, _, _, _, _, _, hk, _, _, _ => by simp at hk
+  | k + 1, (n, na) :: N, N', G, G', E, E', t, R, g, hk, hm, hr, hr' => by
+    rcases N' with _ | ⟨⟨n', na'⟩, N'⟩
+    · simp [effMatch] at hm
+    rcases G with _ | ⟨g1, G⟩
+    · simp [effMatch] at hm
+    rcases G' with _ | ⟨g1', G'⟩
+    · simp [effMatch] at hm
+    rcases E with _ | ⟨⟨m, a⟩, E⟩
+    · simp [EffRep] at hr
+    rcases E' with _ | ⟨⟨m', a'⟩, E'⟩
+    · simp [EffRep] at hr'
+    obtain ⟨h1, h2, hrE⟩ := hr
+    obtain ⟨h1', h2', hrE'⟩ := hr'
+    simp only at h1 h1' h2 h2'
+    subst h1 h1'
+    unfold effMatch at hm
+    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hm
+    rcases hm with ⟨⟨heq, hgas⟩, hm⟩ | hm
+    · simp only [Prod.mk.injEq] at heq
+      obtain ⟨rfl, rfl⟩ := heq
+      have hv : a.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) =
+          a'.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩) := by rw [h2 R, h2' R]
+      have ih := effMatch_sound_aux σ0 stk0 v g0 k N N' G G' E E'
+        (m.apply (a.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩)) t).2
+        (R ++ [(m.apply (a.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩)) t).1.headD 0])
+        (g + m.costAt (a.map (·.eval ⟨σ0, stk0, R, fun _ => 0⟩)) t) (by simp at hk; omega) hm hrE hrE'
+      refine ⟨?_, ?_⟩
+      · simp only [effRun]; rw [← hv]; exact ih.1
+      · simp only [effGuard, Bool.and_eq_true]
+        rw [← hv]
+        refine fun ⟨hg1, hg2⟩ => ⟨?_, ih.2 hg2⟩
+        simp only [Bool.not_eq_eq_eq_not, Bool.not_true, decide_eq_true_eq] at hgas
+        rcases hgas with hd | hle
+        · rw [MemOp.guard_indep m hd t _ (g0 - g1 - g)]; exact hg1
+        · exact MemOp.guard_mono m t (by omega) hg1
+    · rcases N with _ | ⟨f, N2⟩
+      · simp at hm
+      rcases N' with _ | ⟨f', N2'⟩
+      · simp at hm
+      rcases G with _ | ⟨_, G2⟩
+      · simp at hm
+      rcases G' with _ | ⟨_, G2'⟩
+      · simp at hm
+      simp only [Bool.and_eq_true, beq_iff_eq] at hm
+      obtain ⟨⟨⟨hf', hf⟩, hc⟩, hm⟩ := hm
+      subst hf' hf
+      rcases E with _ | ⟨⟨q, qa⟩, E2⟩
+      · exact absurd hrE (by simp [EffRep])
+      rcases E' with _ | ⟨⟨p', pa'⟩, E2'⟩
+      · exact absurd hrE' (by simp [EffRep])
+      obtain ⟨hq1, hq2, hrE2⟩ := hrE
+      obtain ⟨hp1, hp2, hrE2'⟩ := hrE'
+      simp only at hq1 hq2 hp1 hp2
+      subst q p'
+      unfold storesCommute at hc
+      split at hc <;> try contradiction
+      rename_i A B hA hB
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at hc
+      obtain ⟨hm1, w, hw⟩ := constStore_vals (e := (m, a)) hA rfl h2
+      obtain ⟨-, w', hw'⟩ := constStore_vals (e := (m, pa')) hA rfl hp2
+      obtain ⟨hm2, u, hu⟩ := constStore_vals (e := (m', a')) hB rfl h2'
+      obtain ⟨-, u', hu'⟩ := constStore_vals (e := (m', qa)) hB rfl hq2
+      simp only at hm1 hm2
+      subst hm1 hm2
+      have hz := fun (t : Term) => Term.eval_effs_zero σ0 stk0 R v t
+      have hww : w'.eval ⟨σ0, stk0, R, v⟩ = w.eval ⟨σ0, stk0, R, v⟩ := by
+        have := (hw' R).symm.trans ((hp2 R).trans ((h2 R).symm.trans (hw R)))
+        simpa using this
+      have huu : u'.eval ⟨σ0, stk0, R, v⟩ = u.eval ⟨σ0, stk0, R, v⟩ := by
+        have := (hu' R).symm.trans ((hq2 R).trans ((h2' R).symm.trans (hu R)))
+        simpa using this
+      have ha := hw R
+      have ha' := hu R
+      have hqa := hu' (R ++ [0])
+      have hpa := hw' (R ++ [0])
+      simp only [hz, hww, huu] at ha ha' hqa hpa
+      have r1 : ∀ (A X : UInt256) (t : State), (MemOp.MSTORE.apply [A, X] t).1 = [] :=
+        fun _ _ _ => rfl
+      have ih := effMatch_sound_aux σ0 stk0 v g0 k N2 N2' G2 G2' E2 E2'
+        (MemOp.MSTORE.apply [B, u.eval ⟨σ0, stk0, R, v⟩]
+          (MemOp.MSTORE.apply [A, w.eval ⟨σ0, stk0, R, v⟩] t).2).2
+        (R ++ [0] ++ [0])
+        (g + (MemOp.MSTORE.costAt [A, w.eval ⟨σ0, stk0, R, v⟩] t +
+          MemOp.MSTORE.costAt [B, u.eval ⟨σ0, stk0, R, v⟩]
+            (MemOp.MSTORE.apply [A, w.eval ⟨σ0, stk0, R, v⟩] t).2))
+        (by simp at hk; omega) hm hrE2 hrE2'
+      simp only [effRun, effGuard, ha, ha', hqa, hpa, r1, List.headD_nil, Nat.add_assoc]
+      rw [mstore_swap_state t _ _ _ _ hc.symm, mstore_swap_cost t B]
+      simp only [MemOp.guard, Bool.true_and]
+      exact ih
+
+theorem effMatch_sound (σ0 : State) (stk0 : List UInt256) (v : Nat → UInt256) (g0 : Nat)
+    {N N' : List (MemOp × List Term)} {G G' : List Nat} {E E' : List (MemOp × List Term)}
+    (t : State) (R : List UInt256) (g : Nat) (hm : effMatch N N' G G' = true)
+    (hr : EffRep σ0 stk0 v E N) (hr' : EffRep σ0 stk0 v E' N') :
+    effRun σ0 stk0 E t R g = effRun σ0 stk0 E' t R g ∧
+      (effGuard σ0 stk0 g0 E G t R g = true → effGuard σ0 stk0 g0 E' G' t R g = true) :=
+  effMatch_sound_aux σ0 stk0 v g0 N.length N N' G G' E E' t R g (Nat.le_refl _) hm hr hr'
+
+theorem effRep_subst (σ0 : State) (stk0 : List UInt256) (v : Nat → UInt256) :
+    ∀ E : List (MemOp × List Term),
+    EffRep σ0 stk0 v (E.map fun e => (e.1, e.2.map (Term.subst v))) (normE E)
+  | [] => trivial
+  | e :: E => ⟨rfl, fun R => by simp [Term.eval_subst, norm_eval], effRep_subst σ0 stk0 v E⟩
 
 /-- **Soundness with assembler constants.** If `EffBlock.check` accepts `b'` for `b` (tags as
     atoms), then for every tag assignment, the assembled `b'` reaches the frame the
@@ -252,7 +440,7 @@ theorem EffBlock.check_sound_tags {f : Fork} {b b' : EffBlock} {s0 s1 : State} (
   split at hc <;> try contradiction
   next X X' hX hX' =>
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
-  obtain ⟨⟨⟨⟨⟨hE, hd⟩, hsl⟩, hsc⟩, hgas⟩, hts⟩ := hc
+  obtain ⟨⟨⟨⟨hE, hd⟩, hsl⟩, hsc⟩, hts⟩ := hc
   have hinit : EffSState.init.subst (tagVal ρ) = EffSState.init := by
     simp [EffSState.subst, EffSState.init, SState.subst, SState.init]
   have hA := EffBlock.srun_assemble f ρ hρ b EffSState.init
@@ -264,35 +452,17 @@ theorem EffBlock.check_sound_tags {f : Fork} {b b' : EffBlock} {s0 s1 : State} (
   have h1 := EffBlock.srun_eq_run f s0 _ _ _ s0 (assemble_noTags ρ b) (EffInv_init s0 hl) hA
   have h2 := EffBlock.srun_eq_run f s0 _ _ _ s0 (assemble_noTags ρ b') (EffInv_init s0 hl) hA'
   rw [h1] at h
-  -- the effect replays agree: same ops, argument values agree under the tag values
-  have hops : (X.subst (tagVal ρ)).E.map (·.1) = (X'.subst (tagVal ρ)).E.map (·.1) := by
-    have := congrArg (List.map (·.1)) hE
-    simpa [normE, EffSState.subst, Function.comp_def] using this
-  have hargs : ∀ (i : Nat) (h1 : i < (X.subst (tagVal ρ)).E.length)
-      (h2 : i < (X'.subst (tagVal ρ)).E.length) (R' : List UInt256),
-      (X.subst (tagVal ρ)).E[i].2.map (·.eval ⟨s0, s0.stack, R', fun _ => 0⟩) =
-        (X'.subst (tagVal ρ)).E[i].2.map (·.eval ⟨s0, s0.stack, R', fun _ => 0⟩) := by
-    intro i h1 h2 R'
-    have hi := congrArg (fun l => l[i]?) hE
-    simp only [normE, List.getElem?_map] at hi
-    simp only [EffSState.subst, List.length_map] at h1 h2
-    rw [List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2] at hi
-    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hi
-    simp only [EffSState.subst, List.getElem_map, List.map_map]
-    have := eval_eq_of_norm_eq (ρ := ⟨s0, s0.stack, R', tagVal ρ⟩) hi.2
-    simp only [Function.comp_def, Term.eval_subst]
-    exact this
+  have hM := effMatch_sound s0 s0.stack (tagVal ρ) s0.gasAvailable s0 [] 0 hE
+    (effRep_subst s0 s0.stack (tagVal ρ) X.E) (effRep_subst s0 s0.stack (tagVal ρ) X'.E)
   have hr : effRun s0 s0.stack (X'.subst (tagVal ρ)).E s0 [] 0 =
-      effRun s0 s0.stack (X.subst (tagVal ρ)).E s0 [] 0 :=
-    effRun_congr _ _ _ _ _ _ _ hops.symm (fun i h1 h2 R' => (hargs i h2 h1 R').symm)
+      effRun s0 s0.stack (X.subst (tagVal ρ)).E s0 [] 0 := hM.1.symm
   unfold EffFinal at h h2
   rw [hr] at h2
   dsimp only at h h2
   split at h <;> try contradiction
   next hcond =>
   obtain ⟨c1, c2, c3, c4⟩ := hcond
-  have c4' := effGuard_congr _ _ _ _ _ _ X'.G _ _ _ hops hargs
-    (by simpa [EffSState.subst, gasOk_map] using hgas) c4
+  have c4' := hM.2 c4
   simp only [Option.some.injEq] at h
   subst h
   simp only [EffSState.subst, SState.subst] at c1 c2 c3 c4' h2 ⊢

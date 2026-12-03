@@ -4,3 +4,4 @@
 /powdr/
 .lake/
 /bench/*/raw/
+/solc-bench-contracts/

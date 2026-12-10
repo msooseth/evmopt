@@ -58,10 +58,16 @@ function render(blocks, results) {
     per.set(b.contract, t);
     if (r.items) changed.push([b.contract, r]);
   });
+  const saved = ([a, b]) => `${a} → ${b} <b>−${a - b}</b>`;
   $('totals').innerHTML = '<tr><th>contract</th><th>blocks</th><th>gas</th><th>bytes</th></tr>' +
     [...per].map(([c, t]) => `<tr><td>${esc(c)}</td><td>${t.n}</td>` +
-      `<td>${t.g[0]} → ${t.g[1]}</td><td>${t.s[0]} → ${t.s[1]}</td></tr>`).join('');
-  $('nchanged').textContent = changed.length;
+      `<td>${saved(t.g)}</td><td>${saved(t.s)}</td></tr>`).join('');
+  const sum = k => [0, 1].map(j => [...per.values()].reduce((a, t) => a + t[k][j], 0));
+  const pct = ([a, b]) => (a ? (a - b) / a * 100 : 0).toFixed(1);
+  const [g, s] = [sum('g'), sum('s')];
+  $('summary').innerHTML = `Saved <b>${g[0] - g[1]} gas (${pct(g)}%)</b> and ` +
+    `<b>${s[0] - s[1]} bytes (${pct(s)}%)</b> in ${blocks.length} blocks.`;
+  $('nchanged').textContent = `${changed.length} block${changed.length === 1 ? '' : 's'} improved`;
   $('blocks').innerHTML = '<tr><th>contract</th><th>gas</th><th>original</th><th>optimised</th></tr>' +
     changed.map(([c, r]) => `<tr><td>${esc(c)}</td><td>${r.gas[0]} → ${r.gas[1]}</td>` +
       `<td><code>${esc(r.before)}</code></td><td><code>${esc(r.after)}</code></td></tr>`).join('');

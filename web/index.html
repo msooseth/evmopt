@@ -12,10 +12,20 @@
   code { font-size: 12px; word-break: break-word; }
   .controls { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin: .5rem 0; }
   #status { color: #555; }
+  #run { background: #1a66d9; color: #fff; border: 0; border-radius: 6px; padding: .45rem 1.4rem; font-size: 1rem; cursor: pointer; }
+  #run:hover { background: #1557b8; }
+  #run:disabled { background: #9bb6e0; cursor: default; }
+  #summary { font-size: 1.15rem; }
+  .credit { color: #444; border-left: 3px solid #1a66d9; padding-left: .8rem; }
 </style>
 </head>
 <body>
 <h1>evmopt</h1>
+<p class="credit">evmopt is inspired by and builds on <a href="https://github.com/costa-group/gasol-optimizer">GASOL</a>,
+the EVM superoptimizer by Elvira Albert, Pablo Gordillo, Alejandro Hernández-Cerezo, Albert Rubio and
+Maria A. Schett (COSTA group):
+<a href="https://doi.org/10.1007/978-3-030-99524-9_11"><i>A Max-SMT Superoptimizer for EVM handling Memory and Storage</i></a> (TACAS 2022) and
+<a href="https://doi.org/10.1145/3506800"><i>Super-Optimization of Smart Contracts</i></a> (ACM TOSEM 2022).</p>
 <p>A superoptimizer for EVM basic blocks, written in Lean 4. Every rewrite is checked by a
 validator proven correct against a formal EVM semantics: the optimised block reaches the same
 state with no more gas (<a href="https://github.com/msooseth/evmopt#what-is-proven">what is proven</a>).
@@ -50,14 +60,11 @@ You get the same JSON with every block optimised. The box holds a small example 
   <span id="status"></span>
 </div>
 <div id="result" hidden>
+  <p id="summary"></p>
   <p><a id="download" download="optimised.json">Download the optimised JSON</a> ·
     <button id="copy">Copy</button></p>
-  <p>To assemble a contract: <code>jq '.contracts["Contract.sol:C"].asm' optimised.json &gt; C.json</code>,
-    then <code>solc --experimental --import-asm-json C.json --bin</code>.
-    Gas and bytes count the instructions evmopt rewrites (stack, arithmetic, memory and storage),
-    summed over all blocks; jumps, calls and the like are left out.</p>
   <table id="totals"></table>
-  <details><summary><span id="nchanged"></span> blocks improved</summary><table id="blocks"></table></details>
+  <details open><summary id="nchanged"></summary><table id="blocks"></table></details>
 </div>
 <script type="module" src="app.js"></script>
 </body>

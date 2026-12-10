@@ -80,10 +80,6 @@ memory/storage rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
 - [todo] Cross-block rewrites; lowering agrees on each edge's stack layout.
 - [todo] Simulation theorem across blocks on `Steps`.
 
-### 10. Website [wip]
-- [wip] `.github/workflows/pages.yml`: first run on GitHub (the Pages source must be set to
-  "GitHub Actions"). Locally, `web/build-wasm.sh` and the wasm-vs-native diff on `web/fixtures/` pass.
-
 ### Later [todo]
 EXP (value-dependent gas), BALANCE/EXTCODE* (warm/cold gas), size criterion option,
 relocation-correctness of the assembler.

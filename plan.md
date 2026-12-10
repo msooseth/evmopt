@@ -81,14 +81,8 @@ memory/storage rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
 - [todo] Simulation theorem across blocks on `Steps`.
 
 ### 10. Website [wip]
-- [wip] WASM spike: Lean 4.33 runtime, `Init`/`Std`/`Lean.Data.Json` and `EvmOpt` built with
-  `emcc -sMEMORY64`, run under Node; measure size and speed against native.
-- [todo] `Web.lean` exports (`blocks`, `optimizeBlock`, `rebuild`), C shim, `web/build-wasm.sh`.
-- [todo] `web/index.html`, `app.js`, `worker.js`: worker pool, progress, per-block table,
-  download of the optimised JSON.
-- [todo] `.github/workflows/pages.yml`: `lake build`, wasm build, wasm-vs-native diff on
-  `web/fixtures/`, deploy to Pages.
-- [todo] README "Website" section; CLAUDE.md layout.
+- [wip] `.github/workflows/pages.yml`: first run on GitHub (the Pages source must be set to
+  "GitHub Actions"). Locally, `web/build-wasm.sh` and the wasm-vs-native diff on `web/fixtures/` pass.
 
 ### Later [todo]
 EXP (value-dependent gas), BALANCE/EXTCODE* (warm/cold gas), size criterion option,

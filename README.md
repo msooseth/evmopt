@@ -24,6 +24,10 @@ A gasol-inspired superoptimizer for EVM basic blocks, written in Lean 4. Every r
 by a validator whose soundness is proven against powdr-labs'
 [evm-semantics](https://github.com/powdr-labs/evm-semantics).
 
+Try it in the browser: [msooseth.github.io/evmopt](https://msooseth.github.io/evmopt/). Paste the
+output of `solc --combined-json asm` and get it back with every block optimised; it runs locally,
+compiled to WebAssembly (needs Chrome/Edge 133+ or Firefox 134+).
+
 ## Requirements
 
 - git
@@ -59,6 +63,10 @@ in:  PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE SWAP1 DUP2 SWAP1 PUSH1 0x20 
 out: PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE DUP1 PUSH1 0x20 ADD DUP2 SWAP3
      gas 33 -> 27, bytes 16 -> 14
 ```
+
+`optimize-asm` does the same for a whole `solc --combined-json asm` document, as the website does,
+and prints it with every block optimised. Assemble a contract from it with
+`solc --experimental --import-asm-json`, giving it that contract's `asm` object.
 
 ## What is proven
 
@@ -123,10 +131,12 @@ Per contract: [`benchmark-details.md`](benchmark-details.md); to reproduce, see 
 
 - `EvmOpt/` — the optimizer. Trusted (proven): `Instr`, `Decode`, `U256`, `Step`, `Term`,
   `Norm`, `EffRun`, `EffLift`, `EffCheck`, `Optimize`. Untrusted candidate generators:
-  `EffSearch`. Frontend and reports: `Asm`, `SolcAsm`, `Diag`, `Main.lean`.
+  `EffSearch`. Frontend and reports: `Asm`, `SolcAsm`, `Web`, `Diag`, `Main.lean`.
 - `Checks.lean` — axiom pins of the headline theorems.
 - `Tests/` — `#guard` regression tests, kernel-checked gasol counterexamples.
 - `scripts/` — `benchmark.py`, `run_gasol.py`, `gasol_tmp.py`, `gasol_diff.sh`.
+- `web/` — the website: `build-wasm.sh` compiles evmopt to WebAssembly after `lake build`;
+  `test.mjs` runs that build under Node 24+; `.github/workflows/pages.yml` deploys it.
 
 ## License
 

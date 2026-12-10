@@ -1,0 +1,66 @@
+name: website
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: evm-semantics
+        run: |
+          git clone -q https://github.com/powdr-labs/evm-semantics
+          git -C evm-semantics checkout -q 2f8714d6ba960a3de67720019b54513f5bc1a2e3
+      - name: elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            .lake
+            evm-semantics/.lake
+          key: lake-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: lake-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
+      - name: lake build (proofs, axiom pins, tests, evmopt)
+        run: lake build
+      - uses: actions/cache@v6
+        with:
+          path: web/.build
+          key: wasm-${{ hashFiles('lean-toolchain', 'web/build-wasm.sh') }}
+      - run: web/build-wasm.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: wasm output equals native output
+        run: |
+          for f in web/fixtures/*.json; do
+            .lake/build/bin/evmopt optimize-asm "$f" > native.json
+            node web/test.mjs cancun "$f" > wasm.json
+            cmp native.json wasm.json
+          done
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

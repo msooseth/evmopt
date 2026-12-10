@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>evmopt: a proven EVM block optimizer</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 72rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  textarea { width: 100%; height: 12rem; font: 13px monospace; box-sizing: border-box; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { border-bottom: 1px solid #ddd; padding: .3rem .6rem; text-align: left; vertical-align: top; }
+  code { font-size: 12px; word-break: break-word; }
+  .controls { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin: .5rem 0; }
+  #status { color: #555; }
+</style>
+</head>
+<body>
+<h1>evmopt</h1>
+<p>A superoptimizer for EVM basic blocks, written in Lean 4. Every rewrite is checked by a
+validator proven correct against a formal EVM semantics: the optimised block reaches the same
+state with no more gas (<a href="https://github.com/msooseth/evmopt#what-is-proven">what is proven</a>).
+It runs entirely in your browser, compiled to WebAssembly.</p>
+<p>Paste the output of <code>solc --combined-json asm Contract.sol</code>, or pick the file.
+You get the same JSON with every block optimised.</p>
+<textarea id="input" placeholder='{"contracts":{"Contract.sol:C":{"asm":{".code":[…]}}},"version":"…"}'></textarea>
+<div class="controls">
+  <input type="file" id="file" accept=".json,application/json">
+  <label>fork <select id="fork">
+    <option>london</option><option>paris</option><option>shanghai</option>
+    <option selected>cancun</option><option>prague</option><option>osaka</option>
+  </select></label>
+  <button id="run">Optimise</button>
+  <span id="status"></span>
+</div>
+<div id="result" hidden>
+  <p><a id="download" download="optimised.json">Download the optimised JSON</a> ·
+    <button id="copy">Copy</button></p>
+  <p>To assemble a contract: <code>jq '.contracts["Contract.sol:C"].asm' optimised.json &gt; C.json</code>,
+    then <code>solc --experimental --import-asm-json C.json --bin</code>.
+    Gas and bytes count the instructions evmopt rewrites (stack, arithmetic, memory and storage),
+    summed over all blocks; jumps, calls and the like are left out.</p>
+  <table id="totals"></table>
+  <details><summary><span id="nchanged"></span> blocks improved</summary><table id="blocks"></table></details>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

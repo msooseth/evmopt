@@ -13,7 +13,8 @@ reference clones only; none of the clones are tracked in this repo.
 ## Layout
 - Trusted (proofs and the definitions they are about): `Instr`, `Decode`, `U256`, `Step`,
   `Term`, `Norm`, `EffRun`, `EffLift`, `EffCheck`, `Optimize`. Untrusted, only proposing
-  candidates: `EffSearch`. Frontend and reports: `Asm`, `SolcAsm`, `Diag`, `Main`.
+  candidates: `EffSearch`. Frontend and reports: `Asm`, `SolcAsm`, `Web` (the website's entry
+  points), `Diag`, `Main`.
 - Headline: `EffBlock.optimize_spec` (`Optimize`). It rests on `EffBlock.check_sound_tags`
   (`EffCheck`), `EffBlock.srun_eq_run` (`EffLift`), `EffBlock.run_spec` (`EffRun`) and
   `norm_eval` (`Norm`). `evmopt verify` rests on `EffBlock.check_spec`.
@@ -27,7 +28,11 @@ reference clones only; none of the clones are tracked in this repo.
 - `lake build` from the repo root (Lean v4.33, Batteries only, no Mathlib) builds the library,
   `Checks.lean` (axiom pins), `Tests/` (`#guard` regression tests) and `evmopt`.
 - `lake exe evmopt optimize <blocks.txt>` optimises gasol-format blocks (one per line);
+  `lake exe evmopt optimize-asm <asm.json>` a `solc --combined-json asm` document;
   `lake exe evmopt verify "<original>" "<candidate>"` validates a claimed rewrite.
+- Website (`web/`, deployed by `.github/workflows/pages.yml`): after `lake build`,
+  `web/build-wasm.sh` builds `web/dist/` (Lean as wasm64; caches under `web/.build/`), and
+  `node web/test.mjs cancun <asm.json>` (Node 24+) must print what `evmopt optimize-asm` prints.
 - No `sorry`, no new axioms: trusted theorems must print only
   `[propext, Classical.choice, Quot.sound]` under `#print axioms`.
 - Refactors must leave `evmopt stats` output unchanged on the corpus

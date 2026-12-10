@@ -1,10 +1,9 @@
 import EvmOpt
 import EvmOpt.Asm
 import EvmOpt.SolcAsm
+import EvmOpt.Web
 
 open EvmOpt EvmSemantics EvmSemantics.EVM
-
-def showItems (is : List Item) : String := " ".intercalate (is.map Item.show)
 
 def optimizeFile (f : Fork) (path : String) : IO Unit := do
   let text ← IO.FS.readFile path
@@ -63,8 +62,6 @@ def loadJson (path : String) : IO Lean.Json := do
 
 def showBlock (b : StackBlock) : String := " ".intercalate (b.map Instr.show)
 def showEff (b : EffBlock) : String := " ".intercalate (b.map EffInstr.show)
-
-def sameItems (a b : List Item) : Bool := a.map Item.show == b.map Item.show
 
 /-- gasol's runs where `EffBlock.check` validates them, the original's elsewhere; the whole original
     if the barriers differ. -/
@@ -182,16 +179,18 @@ def statsJson (f : Fork) (path : String) : IO Unit := do
         sb := sb + itemsSize blk; sa := sa + itemsSize out
   IO.println s!"{path}: {n} blocks, stack-op gas {before} -> {after}, stack-op bytes {sb} -> {sa}"
 
-def parseFork : String → Option Fork
-  | "london" => some .London | "paris" => some .Paris | "shanghai" => some .Shanghai
-  | "cancun" => some .Cancun | "prague" => some .Prague | "osaka" => some .Osaka
-  | _ => none
+def optimizeAsm (fork path : String) : IO UInt32 := do
+  match webOptimizeAll fork (← IO.FS.readFile path) with
+  | .ok out => IO.println out; return 0
+  | .error e => IO.eprintln s!"{path}: {e}"; return 1
 
 def main (args : List String) : IO UInt32 := do
-  let (f, args) := match args with
-    | "--fork" :: name :: rest => ((parseFork name).getD .Cancun, rest)
-    | rest => (.Cancun, rest)
+  let (fork, args) := match args with
+    | "--fork" :: name :: rest => (name, rest)
+    | rest => ("cancun", rest)
+  let f := (parseFork fork).getD .Cancun
   match args with
+  | ["optimize-asm", path] => optimizeAsm fork path
   | ["gasolcmp", a, b] => gasolCmp f a b false; return 0
   | ["gasolcmp", "-v", a, b] => gasolCmp f a b true; return 0
   | "stats" :: paths => for p in paths do statsJson f p
@@ -199,5 +198,5 @@ def main (args : List String) : IO UInt32 := do
   | ["optimize", path] => optimizeFile f path; return 0
   | ["verify", a, b] => verifyPair f a b
   | _ =>
-    IO.eprintln "usage: evmopt [--fork F] (optimize <blocks.txt> | verify \"<original>\" \"<candidate>\" | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
+    IO.eprintln "usage: evmopt [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
     return 2

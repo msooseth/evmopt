@@ -71,4 +71,53 @@ def body (b : List Item) : List Item :=
   let b := b.dropWhile fun | .other s => startsBlock s | _ => false
   (b.reverse.dropWhile fun | .other s => endsBlock s | .ptag _ => true | _ => false).reverse
 
+/-- `f` applied to every `.code` array of an asm object, in `collectCodes` order. -/
+partial def mapCodes {σ : Type} (f : Array Json → StateM σ (Array Json)) (j : Json) :
+    StateM σ Json := do
+  let j ← match j.getObjValAs? (Array Json) ".code" with
+    | .ok c => pure (j.setObjVal! ".code" (.arr (← f c)))
+    | .error _ => pure j
+  match j.getObjVal? ".data" with
+  | .ok (.obj kvs) =>
+    let d ← kvs.toList.mapM fun (k, v) => do pure (k, ← mapCodes f v)
+    pure (j.setObjVal! ".data" (Json.mkObj d))
+  | _ => pure j
+
+/-- `mapCodes` over every contract of a `--combined-json asm` document, in `contractCodes`
+    order; `f` also gets the contract name. -/
+def mapAsm {σ : Type} (f : String → Array Json → StateM σ (Array Json)) (j : Json) :
+    StateM σ Json := do
+  match j.getObjVal? "contracts" with
+  | .ok (.obj cs) =>
+    let cs ← cs.toList.mapM fun (name, c) => do
+      match c.getObjVal? "asm" with
+      | .ok a@(.obj _) =>
+        pure (name, c.setObjVal! "asm" (← mapCodes (f (name.splitOn "/").getLast!) a))
+      | _ => pure (name, c)
+    pure (j.setObjVal! "contracts" (Json.mkObj cs))
+  | _ => pure j
+
+/-- `code` cut into the slices that `splitBlocks` makes of it. -/
+def codeBlocks (code : Array Json) : List (Array Json) :=
+  let lens := (splitBlocks (code.toList.map (solcItem .Cancun))).map List.length
+  (lens.foldl (fun (acc, i) n => (acc.push (code.extract i (i + n)), i + n)) (#[], 0)).1.toList
+
+def hexUpper (n : Nat) : String := (String.ofList (Nat.toDigits 16 n)).toUpper
+
+/-- solc items for `out`, the optimised block `orig`: an item whose text occurs in `orig` is
+    that item (keeping its name, e.g. `DIFFICULTY`, and source location); a new one gets the
+    location of `orig`'s first item. -/
+def itemsJson (f : Fork) (orig : Array Json) (out : List Item) : Array Json :=
+  let known := orig.toList.map fun j => ((solcItem f j).show, j)
+  let loc := ["begin", "end", "source"].filterMap fun k =>
+    (orig[0]?.bind fun j => (j.getObjVal? k).toOption).map (k, ·)
+  let mk (name : String) (value : List (String × Json)) : Json :=
+    Json.mkObj (loc ++ [("name", Json.str name)] ++ value)
+  out.toArray.map fun it => match known.lookup it.show with
+    | some j => j
+    | none => match it with
+      | .ins (.base (.push bs)) =>
+        mk "PUSH" [("value", Json.str (hexUpper (bs.foldl (fun n b => n * 256 + b.toNat) 0)))]
+      | it => mk it.show []
+
 end EvmOpt

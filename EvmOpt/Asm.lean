@@ -124,6 +124,15 @@ def Item.show : Item → String
   | .ptag s => s
   | .other s => s
 
+def showItems (is : List Item) : String := " ".intercalate (is.map Item.show)
+
+def sameItems (a b : List Item) : Bool := a.map Item.show == b.map Item.show
+
+def parseFork : String → Option Fork
+  | "london" => some .London | "paris" => some .Paris | "shanghai" => some .Shanghai
+  | "cancun" => some .Cancun | "prague" => some .Prague | "osaka" => some .Osaka
+  | _ => none
+
 /-- Number assembler constants by their text: equal text, equal tag. -/
 def tagItems (tbl : List String) (items : List Item) : Option (EffBlock × List String) :=
   items.foldlM (fun (b, t) it => match it with

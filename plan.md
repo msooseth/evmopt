@@ -32,6 +32,10 @@ Open items are marked `[todo]` or `[wip]`; finished items are deleted (git histo
   for now), and anything that ends a block (`JUMP`, `JUMPI`, `JUMPDEST`, halts, calls,
   creates). Self-code observation (`CODECOPY` over the contract's own code) is assumed not
   to depend on the optimised bytes.
+- **Website:** a static GitHub Pages site in `web/`: plain HTML + JS (no npm, no build step),
+  input `solc --combined-json asm` only, output the optimised asm JSON (for
+  `solc --import-asm-json`), default fork as the CLI, no gasol. Lean runs as wasm64
+  (Emscripten Memory64): Lean dropped its wasm32 target after v4.15. Recent browsers only.
 
 ## Open work
 
@@ -44,10 +48,6 @@ gasol's SFS rules (`sfs_generator/gasol_optimization.py`), `X` = any term:
 - [todo] `BALANCE(ADDRESS) → SELFBALANCE` (needs BALANCE: dynamic gas)
 - not taken: gasol's `DIV(X,X) → 1` / `SDIV(X,X) → 1` (unsound, `gasol-bugs.md` 3)
 - (EXP rules `EXP(X,0)`, `EXP(X,1)`, `EXP(1,X)` wait for EXP support)
-
-### 6. Frontend [wip]
-- [todo] solc `--combined-json asm` input (`gasol-optimizer/examples/jsons-solc`): emit the
-  optimised asm (splitting and optimising already work, see `evmopt stats`).
 
 ### 8. Memory, storage, KECCAK [wip]
 Goal: optimise blocks with effects beyond keeping the effects fixed, and validate gasol's
@@ -79,6 +79,16 @@ memory/storage rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
   pushed return-address tags); unresolved dynamic jumps keep their region unoptimised.
 - [todo] Cross-block rewrites; lowering agrees on each edge's stack layout.
 - [todo] Simulation theorem across blocks on `Steps`.
+
+### 10. Website [wip]
+- [wip] WASM spike: Lean 4.33 runtime, `Init`/`Std`/`Lean.Data.Json` and `EvmOpt` built with
+  `emcc -sMEMORY64`, run under Node; measure size and speed against native.
+- [todo] `Web.lean` exports (`blocks`, `optimizeBlock`, `rebuild`), C shim, `web/build-wasm.sh`.
+- [todo] `web/index.html`, `app.js`, `worker.js`: worker pool, progress, per-block table,
+  download of the optimised JSON.
+- [todo] `.github/workflows/pages.yml`: `lake build`, wasm build, wasm-vs-native diff on
+  `web/fixtures/`, deploy to Pages.
+- [todo] README "Website" section; CLAUDE.md layout.
 
 ### Later [todo]
 EXP (value-dependent gas), BALANCE/EXTCODE* (warm/cold gas), size criterion option,

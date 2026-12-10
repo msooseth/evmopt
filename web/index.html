@@ -6,7 +6,7 @@
 <title>evmopt: a proven EVM block optimizer</title>
 <style>
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 72rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
-  textarea { width: 100%; height: 12rem; font: 13px monospace; box-sizing: border-box; }
+  textarea { width: 100%; height: 20rem; font: 13px monospace; box-sizing: border-box; }
   table { border-collapse: collapse; margin: 1rem 0; }
   th, td { border-bottom: 1px solid #ddd; padding: .3rem .6rem; text-align: left; vertical-align: top; }
   code { font-size: 12px; word-break: break-word; }
@@ -21,8 +21,25 @@ validator proven correct against a formal EVM semantics: the optimised block rea
 state with no more gas (<a href="https://github.com/msooseth/evmopt#what-is-proven">what is proven</a>).
 It runs entirely in your browser, compiled to WebAssembly.</p>
 <p>Paste the output of <code>solc --combined-json asm Contract.sol</code>, or pick the file.
-You get the same JSON with every block optimised.</p>
-<textarea id="input" placeholder='{"contracts":{"Contract.sol:C":{"asm":{".code":[…]}}},"version":"…"}'></textarea>
+You get the same JSON with every block optimised. The box holds a small example to try.</p>
+<textarea id="input" placeholder='{"contracts":{"Contract.sol:C":{"asm":{".code":[…]}}},"version":"…"}'>{"contracts": {"Example.sol:Example": {"asm": {".code": [
+  {"begin": 0, "end": 120, "name": "tag", "source": 0, "value": "1"},
+  {"begin": 0, "end": 120, "name": "JUMPDEST", "source": 0},
+  {"begin": 10, "end": 20, "name": "PUSH", "source": 0, "value": "5"},
+  {"begin": 10, "end": 20, "name": "PUSH", "source": 0, "value": "3"},
+  {"begin": 10, "end": 20, "name": "ADD", "source": 0},
+  {"begin": 25, "end": 40, "name": "CALLVALUE", "source": 0},
+  {"begin": 25, "end": 40, "name": "DUP1", "source": 0},
+  {"begin": 25, "end": 40, "name": "AND", "source": 0},
+  {"begin": 25, "end": 40, "name": "SWAP1", "source": 0},
+  {"begin": 25, "end": 40, "name": "SWAP1", "source": 0},
+  {"begin": 45, "end": 60, "name": "ADD", "source": 0},
+  {"begin": 45, "end": 60, "name": "PUSH", "source": 0, "value": "0"},
+  {"begin": 45, "end": 60, "name": "MSTORE", "source": 0},
+  {"begin": 65, "end": 80, "name": "PUSH", "source": 0, "value": "20"},
+  {"begin": 65, "end": 80, "name": "PUSH", "source": 0, "value": "0"},
+  {"begin": 65, "end": 80, "name": "RETURN", "source": 0}
+]}}}, "version": "example"}</textarea>
 <div class="controls">
   <input type="file" id="file" accept=".json,application/json">
   <label>fork <select id="fork">

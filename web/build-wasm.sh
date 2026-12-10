@@ -16,7 +16,7 @@ EXTRA="Lean.Util.Profiler Lean.Server.Test.Runner Lean.Parser.Types Lean.Linter.
 mkdir -p "$B" "$OUT"
 if [ ! -d "$B/lean4" ]; then
   git -c advice.detachedHead=false clone -q --depth 1 --filter=blob:none --sparse --branch "$LEAN_VERSION" https://github.com/leanprover/lean4 "$B/lean4"
-  git -C "$B/lean4" sparse-checkout set src/runtime src/include
+  git -C "$B/lean4" sparse-checkout set src/runtime src/include src/util
 fi
 [ -d "$B/libuv" ] || git -c advice.detachedHead=false clone -q --depth 1 --branch "$LIBUV_VERSION" https://github.com/libuv/libuv "$B/libuv"
 if ! command -v emcc >/dev/null; then

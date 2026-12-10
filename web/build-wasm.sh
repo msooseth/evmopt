@@ -23,7 +23,9 @@ if ! command -v emcc >/dev/null; then
   [ -d "$B/emsdk" ] || git clone -q --depth 1 https://github.com/emscripten-core/emsdk "$B/emsdk"
   "$B/emsdk/emsdk" install "$EMSDK_VERSION" >/dev/null
   "$B/emsdk/emsdk" activate "$EMSDK_VERSION" >/dev/null
-  . "$B/emsdk/emsdk_env.sh" >/dev/null 2>&1
+  # emsdk_env.sh finds its directory only in bash/zsh/ksh; elsewhere (dash) it uses the cwd
+  here=$PWD; cd "$B/emsdk" && . ./emsdk_env.sh >/dev/null 2>&1; cd "$here"
+  command -v em++ >/dev/null || { echo "build-wasm.sh: emsdk activation failed" >&2; exit 1; }
 fi
 PREFIX=$(lean --print-prefix)
 

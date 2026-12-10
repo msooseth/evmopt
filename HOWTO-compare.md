@@ -1,6 +1,12 @@
 # Comparing with gasol
 
-1. Python environment for gasol:
+Requirements, besides those in the README:
+
+- [z3](https://github.com/Z3Prover/z3) on `PATH` (`brew install z3`, `apt install z3`, …)
+- disk space: gasol's temporary files reach several GB for some contracts (one corpus
+  contract exceeds 8 GB); they go under the output directory, not `/tmp`
+
+1. Python environment for gasol (`networkx` and `pandas`):
 
    ```sh
    python3 -m venv ~/gasol-venv && ~/gasol-venv/bin/pip install networkx pandas

@@ -33,13 +33,6 @@ by a validator whose soundness is proven against powdr-labs'
   install the Xcode command line tools (`xcode-select --install`).
 - Python 3.9+ (the scripts use only the standard library)
 
-To compare against gasol, additionally:
-
-- [z3](https://github.com/Z3Prover/z3) on `PATH` (`brew install z3`, `apt install z3`, …)
-- a Python environment with gasol's dependencies: `networkx` and `pandas`
-- disk space: gasol's temporary files reach several GB for some contracts (one corpus
-  contract exceeds 8 GB); they go under the output directory, not `/tmp`
-
 ## Setup
 
 ```sh
@@ -67,34 +60,48 @@ out: PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE DUP1 PUSH1 0x20 ADD DUP2 SWA
      gas 33 -> 27, bytes 16 -> 14
 ```
 
-`verify` checks a rewrite you supply (e.g. another optimizer's output) with the proven
-checker; a rejection says why, with a concrete counterexample when one is found:
+## What is proven
 
-```
-$ lake exe evmopt verify "SWAP1 SWAP4 DUP5 SWAP2 SWAP1" "DUP2 SWAP5"
-verified: equivalent, gas 15 -> 6
+The main theorem is `EffBlock.optimize_spec` in `EvmOpt/Optimize.lean`:
 
-$ lake exe evmopt verify "PUSH1 0x01 PUSH1 0x01 SUB" "PUSH1 0x01"
-rejected: results differ, or could not be proven equal
-  counterexample: input stack (top first) []
-    original  -> [0x0]
-    candidate -> [0x1]
-
-$ lake exe evmopt verify "PUSH0 MLOAD POP" ""
-rejected: candidate drops, adds or reorders memory/storage operations (not supported yet)
-  (no concrete counterexample found)
-```
-
-The exit code is 0 for verified, 1 for rejected. `stats` optimises whole contracts from
-`solc --combined-json asm` and prints totals:
-
-```
-$ lake exe evmopt stats gasol-optimizer/examples/jsons-solc/0x1f2cF791d940Bbb9fbe777271afa6ff9bBA8AbA0.json_solc
-…: 400 blocks, stack-op gas 4868 -> 4577, stack-op bytes 3127 -> 3057
+```lean
+theorem EffBlock.optimize_spec {ρ : Nat → List UInt8} {b : EffBlock} {s s1 : State}
+    (hρ : TagsFit ρ) (hready : Ready s)
+    (hcode : CodeAt s.executionEnv.code s.pc.toNat
+      (EffBlock.encode (assemble ρ (EffBlock.optimize s.fork b))))
+    (hpc : s.pc.toNat + (EffBlock.encode (assemble ρ (EffBlock.optimize s.fork b))).length
+      < UInt256.size)
+    (hl : s.stack.length ≤ 1024)
+    (h : EffBlock.run s.fork (assemble ρ b) s = some s1) :
+    ∃ s2, Steps s s2 ∧
+      s2 = { s1 with gasAvailable := s2.gasAvailable, pc := s2.pc } ∧
+      s1.gasAvailable ≤ s2.gasAvailable
 ```
 
-Options go first: `--fork london|paris|shanghai|cancun|prague|osaka` (default `cancun`;
-PUSH0 is used only from Shanghai on).
+If the original block `b` runs from state `s` to `s1` (`h`), then evm-semantics runs the
+optimised block from `s` to some `s2` (`Steps`) where:
+
+- `s2` is `s1` apart from `pc` and gas: same stack, memory, storage, logs, … (**correct**)
+- `s2` has at least as much gas left (**improved**, or at least never worse)
+
+`ρ` gives the jump labels (`PUSH [tag]`) their addresses; any 1–32-byte addresses will do, so
+the result holds whatever layout the assembler picks. The other hypotheses say the frame is
+running, the optimised bytes sit at `pc`, and the stack holds at most 1024 items.
+`EffBlock.run` is evmopt's executable model of a block, proven to agree with evm-semantics by
+`EffBlock.run_spec`. Byte size is not part of the theorem.
+
+The search itself (`EffSearch`) is untrusted. Each candidate `c` it proposes passes through
+
+```lean
+def EffBlock.tryCand (f : Fork) (b c : EffBlock) : EffBlock :=
+  if EffBlock.check f b c && decide (EffBlock.score f c < EffBlock.score f b) then c else b
+```
+
+so it replaces the current block `b` only if the checker accepts it and it is cheaper
+(gas + 3·bytes). `EffBlock.check_sound_tags` proves that whatever `check` accepts is correct
+and no more expensive in gas, so nothing needs to be proven about how candidates are found.
+`evmopt verify "<original>" "<candidate>"` runs the same checker on a rewrite you supply
+(`EffBlock.check_spec`).
 
 ## Comparing with gasol
 

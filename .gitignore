@@ -7,3 +7,4 @@
 /solc-bench-contracts/
 /web/.build/
 /web/dist/
+__pycache__/

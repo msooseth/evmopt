@@ -66,7 +66,14 @@ out: PUSH1 0x08 SLOAD SWAP1 MLOAD SWAP1 DUP2 MSTORE DUP1 PUSH1 0x20 ADD DUP2 SWA
 
 `optimize-asm` does the same for a whole `solc --combined-json asm` document, as the website does,
 and prints it with every block optimised. Assemble a contract from it with
-`solc --experimental --import-asm-json`, giving it that contract's `asm` object.
+`solc --experimental --import-asm-json` (solc 0.8.35 and later; up to 0.8.34 it is
+`solc --import-asm-json`, which rejects `--experimental`), giving it that contract's `asm` object.
+
+For bytecode without solc assembly (Geas, Huff, deployed code), `scripts/blocks.py <file.bin> <start>
+[<end>] | cut -f2` splits it into basic blocks for `optimize`. A byte saved by shortening a pushed
+jump target (`PUSH2 0x00a6` to `PUSH1 0xa6`) is not a real saving there: in raw bytecode every target
+after a change moves. To check a change applied to the source, `scripts/disdiff.py <old.bin> <new.bin>`
+lists every differing instruction that is not a jump target or code length moved by the shift.
 
 ## What is proven
 
@@ -134,7 +141,8 @@ Per contract: [`benchmark-details.md`](benchmark-details.md); to reproduce, see 
   `EffSearch`. Frontend and reports: `Asm`, `SolcAsm`, `Web`, `Diag`, `Main.lean`.
 - `Checks.lean` — axiom pins of the headline theorems.
 - `Tests/` — `#guard` regression tests, kernel-checked gasol counterexamples.
-- `scripts/` — `benchmark.py`, `run_gasol.py`, `gasol_tmp.py`, `gasol_diff.sh`.
+- `scripts/` — `benchmark.py`, `run_gasol.py`, `gasol_tmp.py`, `gasol_diff.sh`; for raw bytecode
+  `blocks.py`, `disdiff.py` (sharing the disassembler `evmdis.py`).
 - `web/` — the website: `build-wasm.sh` compiles evmopt to WebAssembly after `lake build`;
   `test.mjs` runs that build under Node 24+; `.github/workflows/pages.yml` deploys it.
 

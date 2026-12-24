@@ -85,6 +85,20 @@ memory/storage rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
 - [todo] Cross-block rewrites; lowering agrees on each edge's stack layout.
 - [todo] Simulation theorem across blocks on `Steps`.
 
+### 10. Constant in RETURNDATASIZE (whole contract) [wip]
+`scripts/retsize.py`: an identity call at entry makes `RETURNDATASIZE` (2 gas) a constant K, which
+replaces `PUSH K` and `DUP`s of slots that always hold K (3 gas). Pays from about 150 uses per call;
+Fe SPHINCS-160: 538-549 gas. Opt-in and not proven: calls that use K rarely get dearer (about 165 gas
+on early reverts), so it is outside "no more gas". Applies only without calls, creates, `GAS`,
+`MSIZE`, returndata or code-reading opcodes in live code, and with every jump resolved.
+- [todo] Block checker with assumptions: `check` under `RETURNDATASIZE = K` and `stack[i] = K`
+  (substituted into the lifted terms, as tags are), sound for states that satisfy them.
+- [todo] Invariant on `Steps`: `returnData` is unchanged by every opcode but calls and creates.
+- [todo] The identity call sets `returnData.size = K`. It fails at call depth 1024 or with under 22 gas
+  left for it, and then K reads as 0: either hypotheses of the theorem or a check in the code.
+- [todo] Stack facts across jumps (item 9); until proven, only the `PUSH K` sites can be verified.
+- [todo] The same for solc asm, where the assembler places the entry code.
+
 ### Later [todo]
 EXP (value-dependent gas), BALANCE/EXTCODE* (warm/cold gas), size criterion option,
 relocation-correctness of the assembler.

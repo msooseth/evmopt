@@ -57,7 +57,9 @@ def opName? (s : String) : Option Instr :=
 def memNames : List (String × MemOp) :=
   [("MLOAD", .MLOAD), ("MSTORE", .MSTORE), ("MSTORE8", .MSTORE8), ("SLOAD", .SLOAD),
    ("SSTORE", .SSTORE), ("TLOAD", .TLOAD), ("TSTORE", .TSTORE), ("KECCAK256", .KECCAK256),
-   ("SHA3", .KECCAK256)]
+   ("SHA3", .KECCAK256), ("CALLDATACOPY", .CALLDATACOPY), ("CODECOPY", .CODECOPY),
+   ("MCOPY", .MCOPY), ("LOG0", .LOG 0), ("LOG1", .LOG 1), ("LOG2", .LOG 2), ("LOG3", .LOG 3),
+   ("LOG4", .LOG 4)]
 
 def effOpName? (s : String) : Option EffInstr :=
   match opName? s with

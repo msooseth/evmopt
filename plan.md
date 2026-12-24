@@ -29,7 +29,8 @@ Open items are marked `[todo]` or `[wip]`; finished items are deleted (git histo
   overflow). solc code has statically known stack heights so underflow is unreachable;
   OOG differing is inherent to using less gas. Same stance as gasol.
 - **Excluded from blocks:** `PC`, `GAS` (they observe pc/gas), `EXP` (value-dependent gas,
-  for now), and anything that ends a block (`JUMP`, `JUMPI`, `JUMPDEST`, halts, calls,
+  for now), `RETURNDATACOPY` (bounds check on its arguments, 192 gas of stack shuffling next to
+  it on the corpus), and anything that ends a block (`JUMP`, `JUMPI`, `JUMPDEST`, halts, calls,
   creates). Self-code observation (`CODECOPY` over the contract's own code) is assumed not
   to depend on the optimised bytes.
 - **Website:** a static GitHub Pages site in `web/`: plain HTML + JS (no npm, no build step),
@@ -67,6 +68,10 @@ memory/storage rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
   CSE when no intervening memory write overlaps its range.
 - [todo] Scheduler/search: keep effects in a legal order; emit loads/stores from the
   effect list.
+- Priority, measured on the 30-contract corpus (static) and the Fe SPHINCS-160 verifier: within
+  the runs evmopt sees, redundant loads/stores/KECCAKs are worth about 270 gas on the corpus and 0
+  on the verifier, so the three items above are low priority. Across blocks with one known
+  predecessor, repeated SLOADs of the same slot are worth about 16,000 (item 9).
 - [todo] Reordering independent effects. Tried and reverted (7684858, af3414d): swapping
   adjacent MSTOREs to disjoint constant ranges (proven, ~150 lines in `EffCheck`) left
   evmopt's output unchanged and validated only 258 more gas of gasol's rewrites; most of

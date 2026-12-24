@@ -153,6 +153,16 @@ def dupAdd (n : Nat) : String := "CALLER" ++ String.join (List.replicate n " DUP
 #guard maxTermSize (eblk (dupAdd 24)) > termSizeLimit
 #guard eopt (dupAdd 24) = "CALLER" ++ String.join (List.replicate 24 " DUP1 ADD")
 
+-- copies and logs are effects with fixed order and arguments
+#guard eopt "DUP3 DUP2 DUP4 CALLDATACOPY POP PUSH0 SWAP2 ADD MSTORE"
+  = "DUP3 SWAP1 DUP3 CALLDATACOPY PUSH0 SWAP2 ADD MSTORE"
+#guard EffBlock.check .Cancun (eblk "DUP3 DUP3 DUP3 CALLDATACOPY") (eblk "DUP3 DUP3 DUP3 CALLDATACOPY")
+#guard !EffBlock.check .Cancun (eblk "CALLDATACOPY") (eblk "SWAP1 CALLDATACOPY")
+#guard !EffBlock.check .Cancun (eblk "CALLDATACOPY") (eblk "CODECOPY")
+#guard !EffBlock.check .Cancun (eblk "LOG3") (eblk "SWAP2 SWAP3 SWAP2 LOG3")
+#guard !EffBlock.check .Cancun (eblk "LOG1 PUSH0 MLOAD") (eblk "PUSH0 MLOAD SWAP3 LOG1")
+#guard EffBlock.check .Cancun (eblk "MCOPY") (eblk "MCOPY")
+#guard !EffBlock.check .Shanghai (eblk "MCOPY") (eblk "MCOPY")
 -- SSTORE/TSTORE are effects, not barriers
 #guard eopt "PUSH1 0x01 PUSH1 0x02 ADD PUSH0 SSTORE DUP1 POP" = "PUSH1 0x03 PUSH0 SSTORE"
 #guard eopt "CALLER DUP1 PUSH0 TSTORE POP" = "CALLER PUSH0 TSTORE"

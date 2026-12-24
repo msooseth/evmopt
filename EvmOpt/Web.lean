@@ -55,10 +55,11 @@ def webRebuild (input results : String) : String :=
   | .error e, _ => errJson e
   | _, .error e => errJson e
 
-/-- `evmopt retsize`: `code` with the constant `K` in `RETURNDATASIZE`, or if `K` is empty, the one that
-    pays most over `calls` (one calldata per line). All in hex. -/
+/-- `evmopt retsize`: `code` with the constant `K` in `RETURNDATASIZE` and the stored byte `low` in
+    `CODESIZE` (unless empty), or if `K` is empty, those that pay most over `calls` (one calldata per
+    line). Code and calls in hex. -/
 @[export evmopt_retsize]
-def webRetsize (fork code K calls : String) : String :=
+def webRetsize (fork code K low calls : String) : String :=
   match go with
   | .error e => errJson e
   | .ok j => j.compress
@@ -71,10 +72,13 @@ where
     let code ← bytes "the bytecode" code
     let json (r : RetSize.Proposal) (more : List (String × Json)) : Json := .mkObj <|
       [("code", .str (toHex r.code)), ("const", toJson r.const.toNat), ("places", toJson r.sites.length),
+       ("low", toJson (r.code.size % 256)), ("lowPlaces", toJson r.lowSites.length),
        ("cost", toJson r.cost), ("bytes", toJson [code.size, r.code.size])] ++ more
     if !K.isEmpty then
       let some k := K.toNat? | throw "the constant must be a decimal number"
-      return json (← RetSize.proposeConst code k) []
+      let low ← if low.isEmpty then pure none else
+        match low.toNat? with | some b => pure (some b) | none => throw "the stored byte must be a decimal number"
+      return json (← RetSize.proposeConst code k low) []
     let calls ← ((calls.splitOn "\n").filter (!·.trimAscii.isEmpty)).mapM (bytes "a sample call")
     if calls.isEmpty then throw "give the constant, or sample calls to find it"
     match ← RetSize.propose code (calls.toArray.map (RetSize.profile f code)) with

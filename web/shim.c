@@ -9,7 +9,7 @@ void lean_io_mark_end_initialization(void);
 lean_object* evmopt_blocks(lean_object*);
 lean_object* evmopt_optimize_block(lean_object*, lean_object*);
 lean_object* evmopt_rebuild(lean_object*, lean_object*);
-lean_object* evmopt_retsize(lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* evmopt_retsize(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
 
 // JS frees the result with _free
 static char* take(lean_object* s) {
@@ -39,6 +39,7 @@ EMSCRIPTEN_KEEPALIVE char* web_rebuild(const char* input, const char* results) {
     return take(evmopt_rebuild(lean_mk_string(input), lean_mk_string(results)));
 }
 
-EMSCRIPTEN_KEEPALIVE char* web_retsize(const char* fork, const char* code, const char* k, const char* calls) {
-    return take(evmopt_retsize(lean_mk_string(fork), lean_mk_string(code), lean_mk_string(k), lean_mk_string(calls)));
+EMSCRIPTEN_KEEPALIVE char* web_retsize(const char* fork, const char* code, const char* k, const char* low, const char* calls) {
+    return take(evmopt_retsize(lean_mk_string(fork), lean_mk_string(code), lean_mk_string(k),
+                               lean_mk_string(low), lean_mk_string(calls)));
 }

@@ -33,7 +33,7 @@ async function optimize() {
     if (isHex(input)) {
       $('status').textContent = 'Working…';
       const r = JSON.parse(await call(workers[0], 'web_retsize', $('fork').value, input,
-        $('constant').value.trim(), $('calls').value));
+        $('constant').value.trim(), $('low').value.trim(), $('calls').value));
       if (r.error) throw new Error(r.error);
       renderBytecode(r);
       $('status').textContent = `${((performance.now() - t0) / 1000).toFixed(1)} s`;
@@ -76,8 +76,10 @@ function renderBytecode(r) {
       `that use ${r.const} more than ${r.cost} times.`
     : `It saves <b>about ${r.saved} gas per call</b> on average over your sample calls, after the ${r.cost} gas ` +
       `it costs at the start of every call. Calls that end early can cost up to ${r.cost} gas more.`;
+  const low = r.lowPlaces
+    ? ` The stored byte <b>${r.low}</b> comes from <code>CODESIZE</code> in ${r.lowPlaces} place${r.lowPlaces === 1 ? '' : 's'}.` : '';
   $('summary').innerHTML = `The constant <b>${r.const}</b> now comes from <code>RETURNDATASIZE</code> in ` +
-    `${r.places} place${r.places === 1 ? '' : 's'}. ${verdict} Size: ${r.bytes[0]} → ${r.bytes[1]} bytes.`;
+    `${r.places} place${r.places === 1 ? '' : 's'}.${low} ${verdict} Size: ${r.bytes[0]} → ${r.bytes[1]} bytes.`;
   show('optimised.hex', 'text/plain');
 }
 

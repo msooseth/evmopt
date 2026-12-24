@@ -79,6 +79,9 @@ memory/storage rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
 - [todo] Corpus re-run vs gasol including its memory/storage blocks (gasol temp dir inside
   the scratchpad, deleted afterwards: one run left 11G in /tmp); log confirmed bugs.
 
+- not taken: keeping recurring terms of a long block on the stack below the items in use. The Fe
+  compiler already does it, and after `EffBlock.optimize` it saved 2 of 85,178 gas on 22 corpus contracts.
+
 ### 9. SSA-CFG (whole function) [todo]
 - [todo] CFG of SSA blocks with block arguments; jump-target resolution (constant tags,
   pushed return-address tags); unresolved dynamic jumps keep their region unoptimised.
@@ -90,6 +93,8 @@ An identity call at entry makes `RETURNDATASIZE` (2 gas) a constant K, which rep
 `DUP`s of slots that always hold K (3 gas). Pays from about 150 uses per call; Fe SPHINCS-160: 538-549
 gas. `RetSize.propose` proposes, `RetSize.check` decides (`retsize_spec`). Opt-in: calls that use K
 rarely get dearer (about 165 gas on early reverts), so it is outside "no more gas".
+`CODESIZE` (2 gas) likewise supplies the value of an `MSTORE8` (`PUSH v; PUSH/DUP offset; MSTORE8`): only
+the low byte is stored, so the code is padded until its size ends in `v`. Fe SPHINCS-160: 104-117 gas.
 - [todo] Runs where the original fails otherwise (out of gas, stack overflow, static violation).
 - [todo] The same for solc asm, where the assembler places the entry code.
 

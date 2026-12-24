@@ -23,6 +23,10 @@ def replOk (K : UInt256) (As : List AStk) : EffInstr → EffInstr → Bool
   | .base (.dup n), .base (.env .RETURNDATASIZE) => As.all fun A => match A[n.val]? with
       | some (some l) => l.all (· == K)
       | _ => false
+  | .base (.dup n), .base (.push cs) => decide (cs ≠ [] ∧ cs.length ≤ 32) &&
+      As.all fun A => match A[n.val]? with
+      | some (some l) => l.all (· == pushVal cs)
+      | _ => false
   | _, _ => false
 
 def instOk (K : UInt256) (As : List AStk) : PInstr → PInstr → Bool
@@ -46,8 +50,7 @@ def badOk (As : List AStk) (code code' : ByteArray) : Bool :=
         Decode.isValidJumpDest code d.toNat || !Decode.isValidJumpDest code' d.toNat
     | _ => false
 
-def stepOk (L : Layout) (T : Table) (K : UInt256) (code code' : ByteArray) (p : Nat) : Bool :=
-  (T.at p).isEmpty ||
+def instrOk (L : Layout) (T : Table) (K : UInt256) (code code' : ByteArray) (p : Nat) : Bool :=
   match decodeP code p with
   | none => false
   | some i => match decodeP code' (L.to p) with
@@ -57,6 +60,29 @@ def stepOk (L : Layout) (T : Table) (K : UInt256) (code code' : ByteArray) (p : 
       | .jump => badOk (T.at p) code code'
       | .jumpi => badOk (T.at p) code code' && edgeOk L T code' (L.slack p) (p + 1) (L.to p + 1)
       | _ => edgeOk L T code' (L.slack p) (p + i.size) (L.to p + j.size)
+
+/-- `y'` puts the same offset on a stack whose top item was changed. -/
+def midOk (K : UInt256) : EffInstr → EffInstr → Bool
+  | .base (.push bs), y => .base (.push bs) == y || replOk K [] (.base (.push bs)) y
+  | .base (.dup n), y => decide (0 < n.val) && .base (.dup n) == y
+  | _, _ => false
+
+/-- `PUSH v; y; MSTORE8` became `CODESIZE; y'; MSTORE8`, and the code's size ends in the byte `v`. -/
+def lowOk (L : Layout) (T : Table) (K : UInt256) (code code' : ByteArray) (p : Nat) : Bool :=
+  match decodeP code p with
+  | some (.eff (.base (.push bs))) =>
+    match decodeP code (p + (bs.length + 1)), decodeP code' (L.to p + 1) with
+    | some (.eff y), some (.eff y') =>
+      decide (CodeAt code' (L.to p) [0x38]) && !bs.isEmpty &&
+      (pushVal bs).toNat % 256 == code'.size % 256 && midOk K y y' &&
+      decodeP code (p + (bs.length + 1) + y.size) == some (.eff (.mem .MSTORE8)) &&
+      decodeP code' (L.to p + 1 + y'.size) == some (.eff (.mem .MSTORE8)) &&
+      edgeOk L T code' (L.slack p) (p + (bs.length + 1) + y.size + 1) (L.to p + 1 + y'.size + 1)
+    | _, _ => false
+  | _ => false
+
+def stepOk (L : Layout) (T : Table) (K : UInt256) (code code' : ByteArray) (p : Nat) : Bool :=
+  (T.at p).isEmpty || lowOk L T K code code' p || instrOk L T K code code' p
 
 def destOk (L : Layout) (T : Table) (code code' : ByteArray) (d : Nat) : Bool :=
   code[d]? != some 0x5b || (T.at d).isEmpty ||
@@ -186,6 +212,35 @@ theorem repl_effect {K : UInt256} {T : Table} {x y : EffInstr} {s s1 : State} {e
       (by simpa using hlen), rfl, by simp only [cost_rds]; omega⟩
     simp only [Instr.stackOp, EnvOp.arity, Nat.zero_le, if_true, List.drop_zero, EnvOp.eval, hvK, ← hrd]
     rfl
+  · next n cs =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hr
+    obtain ⟨⟨hne, h32⟩, hr⟩ := hr
+    obtain ⟨A, hA, ps, rfl, h2, h3⟩ := hk
+    have hA := List.all_eq_true.1 hr _ hA
+    simp only [EffInstr.effect] at h
+    split at h <;> try contradiction
+    next stk hi =>
+    split at h <;> try contradiction
+    next hc =>
+    simp only [Option.some.injEq] at h; subst h
+    obtain ⟨-, hop, hlen⟩ := Instr.exec_eq_some.1 hi
+    simp only [Instr.stackOp, Option.map_eq_some_iff] at hop
+    obtain ⟨v, hv, rfl⟩ := hop
+    have hvK : v = pushVal cs := by
+      rw [h2, List.getElem?_map, Option.map_eq_some_iff] at hv
+      obtain ⟨p, hp, rfl⟩ := hv
+      simp only [List.getElem?_map, hp, Option.map_some] at hA
+      split at hA <;> try contradiction
+      next l hl =>
+      simp only [Option.some.injEq] at hl
+      simpa using List.all_eq_true.1 hA _ (h3 p (List.mem_of_getElem? hp) l hl)
+    rw [cost_dup] at hc ⊢
+    have hav' : (Instr.push cs).toOp.availableInFork s.fork = true := by
+      have hm : min cs.length 32 = cs.length := Nat.min_eq_left h32
+      simp [Instr.toOp, Operation.availableInFork, hm, hne]
+    exact ⟨hav', _, key _ hav' (by rw [cost_push hne h32]; omega) v
+      (by simp [Instr.stackOp, h32, hvK]) (by simpa using hlen), rfl,
+      by simp only [cost_push hne h32]; omega⟩
 
 theorem ext_put_put {e e' : Ext} {s : State} : e.put (e'.put s) = e.put s := rfl
 
@@ -302,7 +357,7 @@ theorem pstep_frame {i : PInstr} {s s1 : State} (h : i.exec s = some s1) :
 /-- **One step of the original is matched by the rewrite.** -/
 theorem sim_step {L : Layout} {T : Table} {K : UInt256} {code code' : ByteArray} {i : PInstr}
     {s s1 : State} {e : Ext} (hP : progOk L T K code code' = true) (h : Sim L T K code code' s e)
-    (hp : PStep i s s1) :
+    (hst : instrOk L T K code code' s.pc.toNat = true) (hp : PStep i s s1) :
     ∃ e1 : Ext, Steps (e.put s) (e1.put s1) ∧ Sim L T K code code' s1 e1 ∧ e1.acc = e.acc := by
   simp only [progOk, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at hP
   obtain ⟨⟨⟨hT, -⟩, hsz⟩, hP⟩ := hP
@@ -314,8 +369,7 @@ theorem sim_step {L : Layout} {T : Table} {K : UInt256} {code code' : ByteArray}
   have hend := decodeP_end hd
   rw [h.code_eq] at hd hend
   have hlt := (decodeP_codeAt hd).2
-  have hst := (hP _ hlt).1
-  simp only [stepOk, known_ne h.known, Bool.false_or, hd] at hst
+  simp only [instrOk, hd] at hst
   split at hst <;> try contradiction
   next j hj =>
   simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, beq_iff_eq] at hst
@@ -493,7 +547,14 @@ theorem sim_halt {L : Layout} {T : Table} {K : UInt256} {code code' : ByteArray}
       e1.acc = e.acc := by
   simp only [progOk, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hP
   have hst := (hP.2 _ (decodeP_codeAt hd).2).1
-  simp only [stepOk, known_ne h.known, Bool.false_or, hd] at hst
+  simp only [stepOk, known_ne h.known, Bool.false_or, Bool.or_eq_true] at hst
+  replace hst := hst.resolve_left fun hl => by
+    unfold lowOk at hl
+    rw [hd] at hl
+    split at hl
+    · next heq => cases heq; simp [PInstr.halt] at hx
+    · cases hl
+  simp only [instrOk, hd] at hst
   split at hst <;> try contradiction
   next j hj =>
   simp only [Bool.and_eq_true] at hst
@@ -602,17 +663,305 @@ theorem sim_halt {L : Layout} {T : Table} {K : UInt256} {code code' : ByteArray}
 def PHalts (s s' : State) : Prop :=
   ∃ s1 i, PRun s s1 ∧ decodeP s1.executionEnv.code s1.pc.toNat = some i ∧ i.halt s1 = some s'
 
+theorem exec_eff {y : EffInstr} {s s1 : State} (h : PInstr.exec (.eff y) s = some s1) :
+    y.toOp.availableInFork s.fork = true ∧ ∃ s2, y.effect s.fork s = some s2 ∧
+      s1 = { s2 with pc := s.pc + UInt256.ofNat y.size } := by
+  simp only [PInstr.exec, EffInstr.exec] at h
+  split at h <;> try contradiction
+  next hav =>
+  obtain ⟨s2, he, rfl⟩ := Option.map_eq_some_iff.1 h
+  exact ⟨hav, s2, he, rfl⟩
+
+/-- `x` run where `y` ran, as a step of the specification. -/
+theorem eff_step {x : EffInstr} {s s1 : State} {e e1 : Ext} (hr : Ready s)
+    (hd : decodeP e.code e.pc.toNat = some (.eff x)) (ha : x.toOp.availableInFork s.fork = true)
+    (hx : x.effect s.fork (e.put s) = some (e1.put s1)) :
+    Step (e.put s) ({ e1 with pc := e.pc + UInt256.ofNat x.size }.put s1) :=
+  PStep.step (i := .eff x) (ready_put hr) ⟨hd, by
+    show EffInstr.exec s.fork x (e.put s) = _
+    simp only [EffInstr.exec, ha, if_true, hx, Option.map_some]; rfl⟩
+
+theorem push_effect {f : Fork} {bs : List UInt8} {s s1 : State} (hb : bs ≠ [])
+    (h : (EffInstr.base (.push bs)).effect f s = some s1) :
+    s1 = { s with stack := pushVal bs :: s.stack, gasAvailable := s.gasAvailable - 3 } ∧
+      3 ≤ s.gasAvailable ∧ s.stack.length + 1 ≤ 1024 := by
+  simp only [EffInstr.effect] at h
+  split at h <;> try contradiction
+  next stk hi =>
+  split at h <;> try contradiction
+  next hc =>
+  simp only [Option.some.injEq] at h; subst h
+  obtain ⟨-, hop, hlen⟩ := Instr.exec_eq_some.1 hi
+  simp only [Instr.stackOp] at hop
+  split at hop <;> try contradiction
+  next h32 =>
+  simp only [Option.some.injEq] at hop; subst hop
+  rw [cost_push hb h32] at hc ⊢
+  exact ⟨rfl, hc, by simpa using hlen⟩
+
+/-- The offset is pushed the same way whatever is on top. -/
+theorem mid_effect {K : UInt256} {f : Fork} {y y' : EffInstr} {s s2 : State} {v v' : UInt256}
+    {st : List UInt256} (hm : midOk K y y' = true) (hs : s.stack = v :: st)
+    (h : y.effect f s = some s2) :
+    ∃ off g, s2 = { s with stack := off :: v :: st, gasAvailable := g } ∧
+      y.effect f { s with stack := v' :: st } =
+        some { s with stack := off :: v' :: st, gasAvailable := g } := by
+  unfold midOk at hm
+  split at hm <;> try contradiction
+  · next _ bs =>
+    simp only [EffInstr.effect] at h ⊢
+    split at h <;> try contradiction
+    next stk hi =>
+    split at h <;> try contradiction
+    next hc =>
+    simp only [Option.some.injEq] at h; subst h
+    obtain ⟨ha, hop, hlen⟩ := Instr.exec_eq_some.1 hi
+    simp only [Instr.stackOp] at hop
+    split at hop <;> try contradiction
+    next h32 =>
+    simp only [Option.some.injEq] at hop; subst hop
+    have hi' : (Instr.push bs).exec f { s with stack := v' :: st } (v' :: st) =
+        some (pushVal bs :: v' :: st) :=
+      Instr.exec_eq_some.2 ⟨ha, by simp [Instr.stackOp, h32], by rw [hs] at hlen; simpa using hlen⟩
+    exact ⟨pushVal bs, s.gasAvailable - (Instr.push bs).cost f, by simp only [hs], by simp only [hi', hc, if_true]⟩
+  · next _ n =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hm
+    simp only [EffInstr.effect] at h ⊢
+    split at h <;> try contradiction
+    next stk hi =>
+    split at h <;> try contradiction
+    next hc =>
+    simp only [Option.some.injEq] at h; subst h
+    obtain ⟨ha, hop, hlen⟩ := Instr.exec_eq_some.1 hi
+    simp only [Instr.stackOp, Option.map_eq_some_iff] at hop
+    obtain ⟨off, ho, rfl⟩ := hop
+    obtain ⟨m, hn⟩ : ∃ m, n.val = m + 1 := ⟨n.val - 1, by omega⟩
+    rw [hs, hn, List.getElem?_cons_succ] at ho
+    have hi' : (Instr.dup n).exec f { s with stack := v' :: st } (v' :: st) =
+        some (off :: v' :: st) :=
+      Instr.exec_eq_some.2 ⟨ha, by simp [Instr.stackOp, hn, ho], by rw [hs] at hlen; simpa using hlen⟩
+    exact ⟨off, s.gasAvailable - (Instr.dup n).cost f, by simp only [hs], by simp only [hi', hc, if_true]⟩
+
+/-- `MSTORE8` stores the low byte only. -/
+theorem mstore8_effect {f : Fork} {s s3 : State} {off v v' : UInt256} {st : List UInt256}
+    (hv : v.toNat % 256 = v'.toNat % 256) (hs : s.stack = off :: v :: st)
+    (h : (EffInstr.mem .MSTORE8).effect f s = some s3) :
+    (EffInstr.mem .MSTORE8).effect f { s with stack := off :: v' :: st } = some s3 := by
+  simp only [EffInstr.effect, MemOp.exec, hs] at h ⊢
+  rw [← hv]; exact h
+
+theorem codesize_step {s : State} {e : Ext} (hr : Ready s) (hc : CodeAt e.code e.pc.toNat [0x38])
+    (hg : 2 ≤ e.gas) (hl : s.stack.length < 1024) :
+    Step (e.put s) ({ e with pc := e.pc + UInt256.ofNat 1, gas := e.gas - 2 }.put
+      { s with stack := UInt256.ofNat e.code.size :: s.stack }) := by
+  have hj : ∀ f : Fork, Gas.baseCost f .CODESIZE = 2 := by intro f; cases f <;> rfl
+  have hop : (e.put s).decodedOp = some .CODESIZE :=
+    decodedOp_byte hc (by intro code p h h0; unfold Decode.decodeAt; rw [dif_pos h, h0]; rfl) rfl
+  have := Step.running (s := e.put s) hr.1 hr.2
+    (StepRunning.codesize _ hop (by rw [hj]; exact hg) hl)
+  rw [hj] at this
+  exact this
+
+theorem mid_repl {K : UInt256} {y y' : EffInstr} {s s1 : State} {e : Ext} {d : Nat}
+    (hm : midOk K y y' = true) (hf : s.fork ≥ .Shanghai) (hrd : UInt256.ofNat e.rd.size = K)
+    (haw : s.activeWords.toNat ≤ e.aw.toNat) (hg : s.gasAvailable + d ≤ e.gas)
+    (ha : y.toOp.availableInFork s.fork = true) (h : y.effect s.fork s = some s1) :
+    y'.toOp.availableInFork s.fork = true ∧
+    ∃ aw g, y'.effect s.fork (e.put s) = some ({ e with aw := aw, gas := g }.put s1) ∧
+      s1.activeWords.toNat ≤ aw.toNat ∧ s1.gasAvailable + d ≤ g := by
+  unfold midOk at hm
+  split at hm <;> try contradiction
+  · next _ bs =>
+    simp only [Bool.or_eq_true, beq_iff_eq] at hm
+    rcases hm with rfl | hm
+    · exact ⟨ha, effect_put rfl haw hg h⟩
+    · let T' : Table := (Array.replicate (s.pc.toNat + 1) []).set! s.pc.toNat [s.stack.map fun _ => none]
+      have hk : Known T' s := by
+        refine ⟨s.stack.map fun _ => none, by simp [T', Table.at], s.stack.map fun v => (none, v),
+          by simp, by simp [Function.comp_def], ?_⟩
+        intro p hp; simp only [List.mem_map] at hp; obtain ⟨v, -, rfl⟩ := hp; exact has_none _
+      have hm' : replOk K (T'.at s.pc.toNat) (.base (.push bs)) y' = true := by
+        rw [← hm]; rcases y' with (_ | _ | _ | _ | _ | o) | _ | _ <;> try rfl
+        cases o <;> rfl
+      obtain ⟨h1, g, h2, h3, h4⟩ := repl_effect hm' hk hf hrd hg ha h
+      exact ⟨h1, e.aw, g, h2, by rw [h3]; exact haw, h4⟩
+  · simp only [Bool.and_eq_true, beq_iff_eq] at hm
+    obtain ⟨-, rfl⟩ := hm
+    exact ⟨ha, effect_put rfl haw hg h⟩
+
+theorem low_code {L : Layout} {T : Table} {K : UInt256} {code code' : ByteArray} {p : Nat}
+    (h : lowOk L T K code code' p = true) : ∃ bs y y', decodeP code p = some (.eff (.base (.push bs))) ∧
+      decodeP code (p + (bs.length + 1)) = some (.eff y) ∧ decodeP code' (L.to p + 1) = some (.eff y') ∧
+      CodeAt code' (L.to p) [0x38] ∧ bs ≠ [] ∧ (pushVal bs).toNat % 256 = code'.size % 256 ∧
+      midOk K y y' = true ∧ decodeP code (p + (bs.length + 1) + y.size) = some (.eff (.mem .MSTORE8)) ∧
+      decodeP code' (L.to p + 1 + y'.size) = some (.eff (.mem .MSTORE8)) ∧
+      edgeOk L T code' (L.slack p) (p + (bs.length + 1) + y.size + 1) (L.to p + 1 + y'.size + 1) = true := by
+  unfold lowOk at h
+  split at h <;> try contradiction
+  next bs hb =>
+  split at h <;> try contradiction
+  next y y' hy hy' =>
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  exact ⟨bs, y, y', hb, hy, hy', h1, by rintro rfl; simp at h2, h3, h4, h5, h6, h7⟩
+
+theorem push_size (bs : List UInt8) : (EffInstr.base (.push bs)).size = bs.length + 1 := by
+  simp [EffInstr.size, EffInstr.bytes, Instr.bytes]
+
+theorem eff_next {i : PInstr} {y : EffInstr} {s s1 : State} (h : PStep i s s1)
+    (hd : decodeP s.executionEnv.code s.pc.toNat = some (.eff y))
+    (hcs : s.executionEnv.code.size + 33 < 2 ^ 32) :
+    i = .eff y ∧ s1.executionEnv = s.executionEnv ∧ s1.pc.toNat = s.pc.toNat + y.size := by
+  have := h.1; rw [hd] at this; cases this
+  have hend := decodeP_end hd
+  have hbig : (2:Nat)^32 < 2^256 := by decide
+  obtain ⟨-, s2, -, rfl⟩ := exec_eff h.2
+  exact ⟨rfl, (pstep_frame h.2).2, toNat_add_small (by
+    have : (PInstr.eff y).size = y.size := rfl
+    omega)⟩
+
+/-- **Three steps of the original matched where `CODESIZE` supplies the byte.** -/
+theorem sim_low {L : Layout} {T : Table} {K : UInt256} {code code' : ByteArray} {i1 i2 i3 : PInstr}
+    {s s1 s2 s3 : State} {e : Ext} (hP : progOk L T K code code' = true)
+    (h : Sim L T K code code' s e) (hl : lowOk L T K code code' s.pc.toNat = true)
+    (p1 : PStep i1 s s1) (p2 : PStep i2 s1 s2) (p3 : PStep i3 s2 s3) :
+    ∃ e1 : Ext, Steps (e.put s) (e1.put s3) ∧ Sim L T K code code' s3 e1 ∧ e1.acc = e.acc := by
+  simp only [progOk, Bool.and_eq_true, decide_eq_true_eq] at hP
+  obtain ⟨⟨⟨hT, -⟩, hsz⟩, -⟩ := hP
+  have hbig : (2:Nat)^32 < 2^256 := by decide
+  have hcs : code.size + 33 < 2 ^ 32 := by
+    simp only [factsOk, Bool.and_eq_true, decide_eq_true_eq] at hT; exact hT.1
+  obtain ⟨bs, y, y', d1, d2, d2', hc, hb, hv, hm, d3, d3', hedge⟩ := low_code hl
+  have hce := h.code_eq
+  obtain ⟨rfl, g1, pc1⟩ := eff_next p1 (by rw [hce]; exact d1) (by rw [hce]; exact hcs)
+  rw [push_size] at pc1
+  obtain ⟨rfl, g2, pc2⟩ := eff_next p2 (by rw [g1, hce, pc1]; exact d2) (by rw [g1, hce]; exact hcs)
+  rw [pc1] at pc2
+  obtain ⟨rfl, g3, pc3⟩ := eff_next p3 (by rw [g2, g1, hce, pc2]; exact d3)
+    (by rw [g2, g1, hce]; exact hcs)
+  rw [pc2] at pc3
+  have k1 : Known T s1 := known_step (by rw [hce]; exact hT) h.known p1
+  have k2 : Known T s2 := known_step (by rw [g1, hce]; exact hT) k1 p2
+  have k3 : Known T s3 := known_step (by rw [g2, g1, hce]; exact hT) k2 p3
+  have henv : s3.executionEnv = s.executionEnv := by rw [g3, g2, g1]
+  have hh : s3.halt = s.halt := by
+    rw [(pstep_frame p3.2).1, (pstep_frame p2.2).1, (pstep_frame p1.2).1]
+  obtain ⟨a1, t1, q1, rfl⟩ := exec_eff p1.2
+  obtain ⟨rfl, hg3, hlen⟩ := push_effect hb q1
+  obtain ⟨a2, t2, q2, rfl⟩ := exec_eff p2.2
+  obtain ⟨a3, t3, q3, rfl⟩ := exec_eff p3.2
+  obtain ⟨off, g, rfl, q2'⟩ := mid_effect (v' := UInt256.ofNat code'.size) hm rfl q2
+  have hv' : (pushVal bs).toNat % 256 = (UInt256.ofNat code'.size).toNat % 256 := by
+    rw [toNat_ofNat_lt (by omega)]; exact hv
+  have q3' := mstore8_effect hv' rfl q3
+  have hg := h.gas
+  have hend' := decodeP_end d2'
+  have hend8 := decodeP_end d3'
+  have hy' : (PInstr.eff y').size = y'.size := rfl
+  have h8 : (PInstr.eff (.mem .MSTORE8)).size = 1 := rfl
+  have e1pc : (e.pc + UInt256.ofNat 1).toNat = L.to s.pc.toNat + 1 := by
+    rw [toNat_add_small (by rw [h.pc]; omega), h.pc]
+  have e2pc : (e.pc + UInt256.ofNat 1 + UInt256.ofNat y'.size).toNat = L.to s.pc.toNat + 1 + y'.size := by
+    rw [toNat_add_small (by rw [e1pc]; omega), e1pc]
+  have e3pc : (e.pc + UInt256.ofNat 1 + UInt256.ofNat y'.size + UInt256.ofNat 1).toNat =
+      L.to s.pc.toNat + 1 + y'.size + 1 := by
+    rw [toNat_add_small (by rw [e2pc]; omega), e2pc]
+  have w1 := codesize_step h.ready (e := e) (by rw [h.code'_eq, h.pc]; exact hc) (by omega) (by omega)
+  have hz : e.code.size = code'.size := by rw [h.code'_eq]
+  rw [hz] at w1
+  let e1 : Ext := { e with pc := e.pc + UInt256.ofNat 1, gas := e.gas - 2 }
+  let u1 : State := { s with
+    stack := UInt256.ofNat code'.size :: s.stack, gasAvailable := s.gasAvailable - 3
+    pc := s.pc + UInt256.ofNat (EffInstr.base (.push bs)).size }
+  obtain ⟨b2, aw2, gg2, r2, haw2, hg2⟩ := mid_repl (s := u1) (e := e1) (d := L.slack s.pc.toNat) hm h.fork h.rd
+    h.aw (by show s.gasAvailable - 3 + _ ≤ e.gas - 2; omega) a2 q2'
+  have w1 : Step (e.put s) (e1.put u1) := w1
+  have w2 := eff_step (s := u1) (e := e1) ⟨h.ready.1, h.ready.2⟩
+    (by show decodeP e.code _ = _; rw [h.code'_eq, e1pc]; exact d2') b2 r2
+  let e2 : Ext := { e1 with aw := aw2, gas := gg2, pc := e1.pc + UInt256.ofNat y'.size }
+  let u2 : State := { u1 with
+    stack := off :: UInt256.ofNat code'.size :: s.stack, gasAvailable := g
+    pc := u1.pc + UInt256.ofNat y.size }
+  have w2 : Step (e1.put u1) (e2.put u2) := w2
+  obtain ⟨aw3, gg3, r3, haw3, hg3'⟩ := effect_put (s := u2) (e := e2) (d := L.slack s.pc.toNat) rfl haw2 hg2 q3'
+  have w3 := eff_step (s := u2) (e := e2) ⟨h.ready.1, h.ready.2⟩
+    (by show decodeP e.code _ = _; rw [h.code'_eq, e2pc]; exact d3') a3 r3
+  obtain ⟨e4, st, hs, ha⟩ := edge_sim (L := L) (code := code) (sl := L.slack s.pc.toNat)
+    (e := { e2 with aw := aw3, gas := gg3, pc := e2.pc + UInt256.ofNat 1 })
+    ⟨henv ▸ hce, h.code'_eq, ⟨hh.trans h.ready.1, by rw [henv]; exact h.ready.2⟩,
+      by unfold State.fork; rw [henv]; exact h.fork, k3, h.rd, haw3⟩ hsz hg3'
+    (by rw [pc3]; show edgeOk L T code' _ _ (e.pc + UInt256.ofNat 1 + UInt256.ofNat y'.size +
+          UInt256.ofNat 1).toNat = _; rw [e3pc]; exact hedge)
+  have w3 : Step (e2.put u2) _ := w3
+  exact ⟨e4, .trans w1 (.trans w2 (.trans w3 st)), hs, ha⟩
+
+inductive PRunN : Nat → State → State → Prop
+  | refl (s) : PRunN 0 s s
+  | step {n i s s1 s2} : PStep i s s1 → PRunN n s1 s2 → PRunN (n + 1) s s2
+
+theorem PRun.count {s s1 : State} (h : PRun s s1) : ∃ n, PRunN n s s1 := by
+  induction h with
+  | refl s => exact ⟨0, .refl s⟩
+  | step hp _ ih => obtain ⟨n, hn⟩ := ih; exact ⟨n + 1, .step hp hn⟩
+
+/-- A run that ends in a halting instruction goes past an instruction that does not halt. -/
+theorem PRunN.past {n : Nat} {s s1 s' : State} {x : EffInstr} {i : PInstr} (h : PRunN n s s1)
+    (hd : decodeP s1.executionEnv.code s1.pc.toNat = some i) (hx : i.halt s1 = some s')
+    (hy : decodeP s.executionEnv.code s.pc.toNat = some (.eff x)) :
+    ∃ m j s2, n = m + 1 ∧ PStep j s s2 ∧ PRunN m s2 s1 := by
+  cases h with
+  | refl => rw [hy] at hd; cases hd; simp [PInstr.halt] at hx
+  | step hp hr => exact ⟨_, _, _, rfl, hp, hr⟩
+
+theorem sim_halts_n {L : Layout} {T : Table} {K : UInt256} {code code' : ByteArray} {s1 s' : State}
+    {i : PInstr} (hP : progOk L T K code code' = true)
+    (hd : decodeP s1.executionEnv.code s1.pc.toNat = some i) (hx : i.halt s1 = some s') (n : Nat) :
+    ∀ (s : State) (e : Ext), Sim L T K code code' s e → PRunN n s s1 →
+    ∃ e1 : Ext, Steps (e.put s) (e1.put s') ∧ ((∀ x, s'.halt ≠ .Exception x) → e1.hr = s'.hReturn) ∧
+      s'.gasAvailable ≤ e1.gas ∧ e1.acc = e.acc := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+  intro s e h hrun
+  cases hrun with
+  | refl => exact sim_halt hP h (by rw [← h.code_eq]; exact hd) hx
+  | @step n j _ sa _ hp hrun =>
+    have next : ∀ m, m < n + 1 → ∀ (s3 : State), PRunN m s3 s1 →
+        (∃ e1 : Ext, Steps (e.put s) (e1.put s3) ∧ Sim L T K code code' s3 e1 ∧ e1.acc = e.acc) →
+        ∃ e1 : Ext, Steps (e.put s) (e1.put s') ∧ ((∀ x, s'.halt ≠ .Exception x) → e1.hr = s'.hReturn) ∧
+          s'.gasAvailable ≤ e1.gas ∧ e1.acc = e.acc := by
+      intro m hm s3 hr ⟨e1, st, hs, ha⟩
+      obtain ⟨e2, st2, h1, h2, h3⟩ := ih m hm s3 e1 hs hr
+      exact ⟨e2, steps_append st st2, h1, h2, h3.trans ha⟩
+    have hok : stepOk L T K code code' s.pc.toNat = true := by
+      have hp1 := hP
+      simp only [progOk, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hp1
+      have := (decodeP_codeAt hp.1).2
+      rw [h.code_eq] at this
+      exact (hp1.2 _ this).1
+    simp only [stepOk, known_ne h.known, Bool.false_or, Bool.or_eq_true] at hok
+    rcases hok with hl | hok
+    · have hcs : code.size + 33 < 2 ^ 32 := by
+        have hp1 := hP
+        simp only [progOk, factsOk, Bool.and_eq_true, decide_eq_true_eq] at hp1; exact hp1.1.1.1.1
+      obtain ⟨bs, y, y', d1, d2, -, -, -, -, -, d3, -⟩ := low_code hl
+      obtain ⟨-, g1, pc1⟩ := eff_next hp (by rw [h.code_eq]; exact d1) (by rw [h.code_eq]; exact hcs)
+      rw [push_size] at pc1
+      have d2 := d2
+      rw [← pc1, ← h.code_eq, ← g1] at d2
+      obtain ⟨m, j2, sb, rfl, hp2, hrun⟩ := hrun.past hd hx d2
+      obtain ⟨-, g2, pc2⟩ := eff_next hp2 d2 (by rw [g1, h.code_eq]; exact hcs)
+      rw [← pc1, ← pc2, ← h.code_eq, ← g1, ← g2] at d3
+      obtain ⟨m, j3, sc, rfl, hp3, hrun⟩ := hrun.past hd hx d3
+      exact next m (by omega) sc hrun (sim_low hP h hl hp hp2 hp3)
+    · exact next n (by omega) sa hrun (sim_step hP h hok hp)
+
 /-- **The rewrite halts where the original does, with the same result.** -/
 theorem sim_halts {L : Layout} {T : Table} {K : UInt256} {code code' : ByteArray} {s s' : State}
     {e : Ext} (hP : progOk L T K code code' = true) (h : Sim L T K code code' s e)
     (hr : PHalts s s') : ∃ e1 : Ext, Steps (e.put s) (e1.put s') ∧ ((∀ x, s'.halt ≠ .Exception x) → e1.hr = s'.hReturn) ∧
       s'.gasAvailable ≤ e1.gas ∧ e1.acc = e.acc := by
   obtain ⟨s1, i, hrun, hd, hx⟩ := hr
-  induction hrun generalizing e with
-  | refl s => exact sim_halt hP h (by rw [← h.code_eq]; exact hd) hx
-  | step hp _ ih =>
-    obtain ⟨e1, st, hs, ha⟩ := sim_step hP h hp
-    obtain ⟨e2, st2, h1, h2, h3⟩ := ih hs hd hx
-    exact ⟨e2, steps_append st st2, h1, h2, h3.trans ha⟩
+  obtain ⟨n, hn⟩ := hrun.count
+  exact sim_halts_n hP hd hx n s e h hn
 
 end EvmOpt

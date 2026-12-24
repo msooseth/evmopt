@@ -37,7 +37,8 @@ It runs entirely in your browser, compiled to WebAssembly.</p>
 You get the same JSON with every block optimised. The box holds a small example to try.</p>
 <p>Or paste runtime bytecode in hex. If the contract makes no calls and uses one constant hundreds of
 times per call, as hash loops do, evmopt can keep that constant in <code>RETURNDATASIZE</code>, which
-is 1 gas cheaper each time. This has its own proof, for the whole contract. Unlike the block rewrites it has a price, paid at the start of every call, so short calls get
+is 1 gas cheaper each time. A byte stored over and over can come from <code>CODESIZE</code> in the same
+way, by padding the code (200 gas per byte when you deploy). This has its own proof, for the whole contract. Unlike the block rewrites it has a price, paid at the start of every call, so short calls get
 dearer.</p>
 <textarea id="input" placeholder='{"contracts":{"Contract.sol:C":{"asm":{".code":[…]}}},"version":"…"}'>{"contracts": {"Example.sol:Example": {"asm": {".code": [
   {"begin": 0, "end": 120, "name": "tag", "source": 0, "value": "1"},
@@ -60,6 +61,8 @@ dearer.</p>
 <div id="bytecode" hidden>
   <p><label>Constant to keep in <code>RETURNDATASIZE</code> (decimal):
     <input id="constant" inputmode="numeric" placeholder="42"></label></p>
+  <p><label>Optional: byte often stored with <code>MSTORE8</code>, to read from <code>CODESIZE</code>
+    (decimal): <input id="low" inputmode="numeric" placeholder="14"></label></p>
   <p><label for="calls">Don't know it? Leave it empty and paste sample calls: calldata in hex, one per
     line. They run with empty storage and no value.</label></p>
   <textarea id="calls"></textarea>

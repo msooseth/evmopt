@@ -81,7 +81,14 @@ lists every differing instruction that is not a jump target or code length moved
 that make no calls and use one constant hundreds of times per call, such as hash loops: it keeps the
 constant K in `RETURNDATASIZE`. If you don't know which constant is hot, give sample calls instead of
 `--const`: `evmopt retsize <runtime.hex> <out.hex> <calldata.hex>...` runs them, with empty storage and
-no value, and picks the one that saves most. The website does both, for bytecode pasted in hex. The output has passed the same proven check (`retsize_spec`, below) as
+no value, and picks the one that saves most.
+
+`--codesize B`, after `--const K`, does the same for a byte B that is often stored with `MSTORE8`: the code
+is padded until its size ends in B, and `CODESIZE` replaces the `PUSH`. It costs no gas at run time, but up to
+255 more bytes to deploy, at 200 gas each. With sample calls, evmopt picks B itself, if it
+pays for the padding within 1000 calls.
+
+The website does all of this too, for bytecode pasted in hex. The output has passed the same proven check (`retsize_spec`, below) as
 `evmopt verify-retsize <original.hex> <candidate.hex>` runs. Calls that use the constant rarely cost
 more.
 

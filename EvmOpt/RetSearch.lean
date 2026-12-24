@@ -1,4 +1,5 @@
 import EvmOpt.RetSize
+import EvmOpt.EffSearch
 
 /-! Untrusted: the rewrite, and the certificate for `RetSize.check` from the two programs. -/
 
@@ -51,11 +52,12 @@ partial def fixpoint (code : ByteArray) (T : Table) : List (Nat × AStk) → Exc
 /-- Pair up the instructions of a block at `p` in the original and `x` in the rewrite. -/
 partial def walk (code code' : ByteArray) (sl p x : Nat) (L : Layout) : Layout :=
   let L := { L with pm := L.pm.set! p x, sl := L.sl.set! p sl }
-  match decodeP code p, decodeP code' x with
-  | some i, some j =>
+  let size' := if code'[x]? == some 0x38 then some 1 else (decodeP code' x).map (·.size)
+  match decodeP code p, size' with
+  | some i, some n =>
     if i matches .jump | .stop | .ret | .revert | .invalid then L
     else if code[p + i.size]? == some 0x5b then L
-    else walk code code' sl (p + i.size) (x + j.size) L
+    else walk code code' sl (p + i.size) (x + n) L
   | _, _ => L
 
 def certify (code code' : ByteArray) : Except String Cert := do
@@ -135,42 +137,77 @@ def constAt (T : Table) (p : Nat) (bs : List UInt8) : Option UInt256 :=
       else none
     | _ => none
 
-/-- A `PUSH` near instruction `i` that can take `n` more bytes. -/
-def widener (is : Array (Nat × List UInt8)) (used : Nat → Bool) (i n : Nat) : Option Nat :=
+/-- `bs` at `p` with `n` more bytes, for the same gas: a wider `PUSH`, or a `DUP` of a constant as
+    a `PUSH` of it. -/
+def widen (T : Table) (p : Nat) (bs : List UInt8) (n : Nat) : Option (List UInt8) := do
+  let imm ← if isPush bs then some (List.replicate n 0 ++ bs.tail) else
+    let v := natBytes (← constAt T p bs).toNat
+    if v.isEmpty || v.length > n then none else some (List.replicate (n - v.length) 0 ++ v)
+  if imm.length ≤ 32 then some (Instr.push imm).bytes else none
+
+/-- An instruction near `i` that can take `n` more bytes, and its new bytes. -/
+def widener (T : Table) (is : Array (Nat × List UInt8)) (used : Nat → Bool) (i n : Nat) :
+    Option (Nat × List UInt8) :=
   let near (js : List Nat) := js.takeWhile fun j => !(is[j]?.any (fixes ·.2))
   (near (List.range' (i + 1) (min 200 (is.size - i - 1))) ++
-    near ((List.range' (i - min 200 i) (min 200 i)).reverse)).find? fun j =>
-      is[j]?.any fun (_, bs) => isPush bs && bs.length + n ≤ 33 && !used j
+    near ((List.range' (i - min 200 i) (min 200 i)).reverse)).findSome? fun j => do
+      guard (!used j)
+      let (p, bs) ← is[j]?
+      return (j, ← widen T p bs n)
 
-/-- The code with `K` read from `RETURNDATASIZE`, and the pcs where it is. -/
-def rewrite (code : ByteArray) (T : Table) (cnt : Array Nat) (K : UInt256) :
-    Except String (ByteArray × List Nat) := do
+/-- The byte pushed at instruction `i` for the `MSTORE8` two instructions on. -/
+def storedByte (is : Array (Nat × List UInt8)) (i : Nat) : Option Nat := do
+  let (_, v) ← is[i]?
+  let (_, off) ← is[i + 1]?
+  let (_, st) ← is[i + 2]?
+  guard (isPush v && st == [0x53] && off.head?.any fun b => 0x5f ≤ b && b ≤ 0x8f && b != 0x80)
+  return (pushVal v.tail).toNat % 256
+
+structure Rewrite where
+  code : ByteArray
+  /-- Where `K` is read from `RETURNDATASIZE`. -/
+  sites : List Nat
+  /-- Where a stored byte is read from `CODESIZE`. -/
+  lowSites : List Nat
+
+/-- The code with `K` read from `RETURNDATASIZE`, and the stored byte `low` from `CODESIZE`. -/
+def rewrite (code : ByteArray) (T : Table) (cnt : Array Nat) (K : UInt256) (low : Option Nat) :
+    Except String Rewrite := do
   let is := sweep code
-  let sites := (List.range is.size).filter fun i =>
-    is[i]?.any fun (p, bs) => constAt T p bs == some K
+  let isK (i : Nat) : Bool := is[i]?.any fun (p, bs) => constAt T p bs == some K
+  let kSites := (List.range is.size).filter isK
+  -- not `==` on options: its helper is missing from the wasm link
+  let isLow (i : Nat) : Bool := low.any fun b => (storedByte is i).any (b == ·)
+  let lowSites := (List.range is.size).filter fun i =>
+    isLow i && !isK i && !(isK (i + 1) && !(is[i + 1]?.any (isPush ·.2)))
+  let sites := kSites ++ lowSites
   let count (i : Nat) : Nat := (is[i]?.bind fun x => cnt[x.1]?).getD 0
   let mut out := is
   let isSite := sites.foldl (·.set! · true) (Array.replicate is.size false)
   let mut used := Array.replicate is.size false
   let mut done : List Nat := []
+  let mut lowDone : List Nat := []
   for i in sites.mergeSort (count · ≥ count ·) do
     if used[i]! then continue
     let some (p, bs) := is[i]? | continue
     if isPush bs then
       let n := bs.length - 1
-      let taken := used
-      let some w := (widener is (fun j => taken[j]! || isSite[j]!) i n).orElse fun _ =>
-          widener is (taken[·]!) i n
+      -- the offset of a stored byte that comes from `CODESIZE` has to stay a `DUP`
+      let taken := fun j => used[j]! ||
+        (0 < j && isLow (j - 1) && !(is[j]?.any (isPush ·.2)))
+      let some (w, ws) := (widener T is (fun j => taken j || isSite[j]!) i n).orElse fun _ =>
+          widener T is taken i n
         | continue
-      let some (q, ws) := is[w]? | continue
-      out := out.set! w (q, (Instr.push (List.replicate n 0 ++ ws.tail)).bytes)
+      out := out.modify w fun (q, _) => (q, ws)
       used := used.set! w true
-    out := out.set! i (p, [0x3d])
     used := used.set! i true
-    done := p :: done
+    if isK i then
+      out := out.set! i (p, [0x3d]); done := p :: done
+    else
+      out := out.set! i (p, [0x38]); lowDone := p :: lowDone
   let body := out.foldl (fun b (_, bs) => bs.foldl ByteArray.push b) ByteArray.empty
   let push2 (n : Nat) : List UInt8 := [0x61, (n / 256).toUInt8, n.toUInt8, 0x56]
-  if body.size + 100 ≥ 65536 then throw "the code is too long"
+  if body.size + 400 ≥ 65536 then throw "the code is too long"
   let ls := (sweep body).toList
   let mut moved : List UInt8 := []
   let mut tail : List UInt8 := []
@@ -183,15 +220,15 @@ def rewrite (code : ByteArray) (T : Table) (cnt : Array Nat) (K : UInt256) :
   let kb := (Data.Bytes.natToBytesPadded K.toNat 2).toList.dropWhile (· == 0)
   let bytes := push2 body.size ++ List.replicate (cut - 4) 0 ++ (body.extract cut body.size).toList ++
     primeCode kb ++ moved ++ tail
-  return (⟨bytes.toArray⟩, done)
+  let pad := match low with
+    | some b => if lowDone.isEmpty then 0 else (b + 256 - bytes.length % 256) % 256
+    | none => 0
+  return ⟨⟨(bytes ++ List.replicate pad 0).toArray⟩, done, lowDone⟩
 
-structure Proposal where
+structure Proposal extends Rewrite where
   const : UInt256
-  /-- Where it is read from `RETURNDATASIZE`. -/
-  sites : List Nat
   /-- What the entry sequence costs a call. -/
   cost : Nat
-  code : ByteArray
 
 def entryCost (K : UInt256) : Nat :=
   let s : State := default
@@ -199,17 +236,23 @@ def entryCost (K : UInt256) : Nat :=
     substate := { s.substate with accessedAccounts := [Precompile.identityAddress] }
     executionEnv := { s.executionEnv with fork := .Cancun } } K + 11
 
-def proposal (code : ByteArray) (T : Table) (cnt : Array Nat) (K : UInt256) :
+def proposal (code : ByteArray) (T : Table) (cnt : Array Nat) (K : UInt256) (low : Option Nat) :
     Except String Proposal := do
-  let (new, sites) ← rewrite code T cnt K
-  if sites.isEmpty then throw s!"nothing to replace: no instruction always pushes {K.toNat}"
-  let _ ← verify code new
-  return { const := K, sites, cost := entryCost K, code := new }
+  let r ← rewrite code T cnt K low
+  if r.sites.isEmpty then throw s!"nothing to replace: no instruction always pushes {K.toNat}"
+  if let some b := low then
+    if r.lowSites.isEmpty then throw s!"nothing to replace: no MSTORE8 of a pushed {b}"
+  let _ ← verify code r.code
+  return { r with const := K, cost := entryCost K }
 
-/-- The rewrite for a constant the user names; it has passed `check`. -/
-def proposeConst (code : ByteArray) (K : Nat) : Except String Proposal := do
+/-- The rewrite for the constants the user names; it has passed `check`. -/
+def proposeConst (code : ByteArray) (K : Nat) (low : Option Nat := none) : Except String Proposal := do
   if K = 0 ∨ K > 4096 then throw "the constant must be from 1 to 4096"
-  proposal code (← fixpoint code (.replicate code.size []) [(0, [])]) #[] (UInt256.ofNat K)
+  if low.any (· > 255) then throw "the stored byte must be from 0 to 255"
+  proposal code (← fixpoint code (.replicate code.size []) [(0, [])]) #[] (UInt256.ofNat K) low
+
+/-- Deploying a byte costs 200 gas; padding has to earn that back in this many calls. -/
+def paybackCalls : Nat := 1000
 
 /-- The rewrite that saves most over the profiled calls, with what it saves per call, if any does; it
     has passed `check`. -/
@@ -225,13 +268,24 @@ def propose (code : ByteArray) (cnts : Array (Array Nat)) : Except String (Optio
   let mut err : Option String := none
   let used := (List.range 4097).filter (uses[·]! > 0)
   for k in (used.mergeSort (uses[·]! ≥ uses[·]!)).take 3 do
-    match proposal code T cnt (UInt256.ofNat k) with
+    match proposal code T cnt (UInt256.ofNat k) none with
     | .error e => err := err <|> some e
     | .ok r =>
       let saved := (r.sites.map (cnt[·]!)).sum / cnts.size - r.cost
       if saved > (best.map (·.2)).getD 0 then best := some (r, saved)
   match best, err with
   | none, some e => throw e
-  | b, _ => return b
+  | none, none => return none
+  | some (r, saved), _ =>
+    let is := sweep code
+    let mut stored := Array.replicate 256 0
+    for i in [0:is.size] do
+      if let some b := storedByte is i then stored := stored.modify b (· + cnt[is[i]!.1]!)
+    let b := (List.range 256).foldl (fun a b => if stored[b]! > stored[a]! then b else a) 0
+    if stored[b]! = 0 then return some (r, saved)
+    let .ok r' := proposal code T cnt r.const (some b) | return some (r, saved)
+    let more := (r'.lowSites.map (cnt[·]!)).sum / cnts.size
+    if more * paybackCalls ≥ 200 * (r'.code.size - r.code.size) then return some (r', saved + more)
+    return some (r, saved)
 
 end EvmOpt.RetSize

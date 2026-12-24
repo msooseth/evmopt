@@ -53,6 +53,8 @@ jobs:
           done
           .lake/build/bin/evmopt retsize --const 62 web/fixtures/loop.hex native.hex
           node web/test.mjs retsize cancun web/fixtures/loop.hex 62 | cmp - native.hex
+          .lake/build/bin/evmopt retsize --const 62 --codesize 14 web/fixtures/step.hex native.hex
+          node web/test.mjs retsize cancun web/fixtures/step.hex 62 14 | cmp - native.hex
           .lake/build/bin/evmopt retsize web/fixtures/loop.hex native.hex web/fixtures/loop.calldata
           node web/test.mjs retsize cancun web/fixtures/loop.hex web/fixtures/loop.calldata | cmp - native.hex
       - uses: actions/upload-pages-artifact@v5

@@ -212,13 +212,13 @@ def verifyRetsize (a b : String) : IO UInt32 := do
   | .ok K => IO.println s!"valid: RETURNDATASIZE is {K.toNat}"; return 0
   | .error e => IO.println s!"rejected: {e}"; return 1
 
-/-- With `K`, for that constant; without, for the one the calls use most. -/
-def retsize (jobs : Nat) (f : Fork) (K : Option String) (path out : String) (calls : List String) :
+/-- With `K`, for that constant and stored byte `low`; without, for those the calls use most. -/
+def retsize (jobs : Nat) (f : Fork) (K low : Option String) (path out : String) (calls : List String) :
     IO UInt32 := do
   if ¬ f ≥ .Shanghai then IO.eprintln "retsize needs Shanghai or later"; return 1
   let code ← readHex path
   let res ← match K with
-    | some k => pure ((RetSize.proposeConst code (k.toNat?.getD 0)).map fun r => some (r, none))
+    | some k => pure ((RetSize.proposeConst code (k.toNat?.getD 0) (low.map (·.toNat?.getD 256))).map fun r => some (r, none))
     | none =>
       let cnts ← parMap jobs (RetSize.profile f code) (← calls.toArray.mapM readHex)
       pure ((RetSize.propose code cnts).map (·.map fun (r, saved) => (r, some saved)))
@@ -228,7 +228,9 @@ def retsize (jobs : Nat) (f : Fork) (K : Option String) (path out : String) (cal
   | .ok (some (r, saved)) =>
     IO.FS.writeFile out (toHex r.code)
     let saved := (saved.map fun n => s!"about {n} gas saved per call; ").getD ""
-    IO.println s!"RETURNDATASIZE is {r.const.toNat} in {r.sites.length} places; {saved}\
+    let low := if r.lowSites.isEmpty then "" else
+      s!"CODESIZE ends in byte {r.code.size % 256} in {r.lowSites.length} places; "
+    IO.println s!"RETURNDATASIZE is {r.const.toNat} in {r.sites.length} places; {low}{saved}\
       {r.cost} gas spent at entry; bytes {code.size} -> {r.code.size}"
     return 0
 
@@ -251,9 +253,10 @@ def main (args : List String) : IO UInt32 := do
                         return 0
   | ["optimize", path] => optimizeFile jobs f path; return 0
   | ["verify", a, b] => verifyPair f a b
-  | ["retsize", "--const", k, path, out] => retsize jobs f (some k) path out []
-  | "retsize" :: path :: out :: c :: calls => retsize jobs f none path out (c :: calls)
+  | ["retsize", "--const", k, path, out] => retsize jobs f (some k) none path out []
+  | ["retsize", "--const", k, "--codesize", b, path, out] => retsize jobs f (some k) (some b) path out []
+  | "retsize" :: path :: out :: c :: calls => retsize jobs f none none path out (c :: calls)
   | ["verify-retsize", a, b] => verifyRetsize a b
   | _ =>
-    IO.eprintln "usage: evmopt [-j THREADS] [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | retsize (--const K <runtime.hex> <out.hex> | <runtime.hex> <out.hex> <calldata.hex>...) | verify-retsize <original.hex> <candidate.hex> | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
+    IO.eprintln "usage: evmopt [-j THREADS] [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | retsize (--const K [--codesize B] <runtime.hex> <out.hex> | <runtime.hex> <out.hex> <calldata.hex>...) | verify-retsize <original.hex> <candidate.hex> | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
     return 2

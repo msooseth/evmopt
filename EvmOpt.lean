@@ -9,6 +9,13 @@ import EvmOpt.EffLift
 import EvmOpt.EffCheck
 import EvmOpt.EffSearch
 import EvmOpt.Optimize
+import EvmOpt.Prog
+import EvmOpt.Facts
+import EvmOpt.Sim
+import EvmOpt.Prime
+import EvmOpt.ProgSim
+import EvmOpt.RetSize
+import EvmOpt.RetSearch
 import EvmOpt.Asm
 import EvmOpt.SolcAsm
 import EvmOpt.Diag

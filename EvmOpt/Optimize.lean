@@ -127,13 +127,33 @@ def splitGasDep (b : EffBlock) : List EffBlock :=
     | _ => (acc.1, acc.2 ++ [x])) ([], [])
   if r.2.isEmpty then r.1 else r.1 ++ [r.2]
 
+def MemOp.isCopyOrLog : MemOp → Bool
+  | .CALLDATACOPY | .CODECOPY | .MCOPY | .LOG _ => true
+  | _ => false
+
+/-- Copies and logs as pieces of their own, and the code between them. -/
+def splitCopyLog (b : EffBlock) : List EffBlock :=
+  let r := b.foldl (fun (acc : List EffBlock × EffBlock) x => match x with
+    | .mem m => if m.isCopyOrLog then (acc.1 ++ [acc.2, [x]], []) else (acc.1, acc.2 ++ [x])
+    | _ => (acc.1, acc.2 ++ [x])) ([], [])
+  (r.1 ++ [r.2]).filter (!·.isEmpty)
+
+/-- `b` with each piece optimised by `g`, if that is accepted. -/
+def onPieces (f : Fork) (g : EffBlock → EffBlock) (ps : List EffBlock) (b : EffBlock) : EffBlock :=
+  if ps.length > 1 then EffBlock.tryCand f b (ps.flatMap g) else b
+
 /-- The schedulers emit an effect only when something needs it, so a store comes after all
     the stack work and the candidate fails `gasOk`; the pieces between stores are first
     optimised on their own. -/
+def optimizeRun (f : Fork) (b : EffBlock) : EffBlock :=
+  optimizeCore f (onPieces f (optimizeCore f) (splitGasDep b) b)
+
+/-- The searches are bounded and do worse on longer blocks, so the code between copies and
+    logs is optimised first, then the whole block. -/
 def EffBlock.optimize (f : Fork) (b : EffBlock) : EffBlock :=
   if maxTermSize b > termSizeLimit then b else
-  let ps := splitGasDep b
-  optimizeCore f (if ps.length > 1 then EffBlock.tryCand f b (ps.flatMap (optimizeCore f)) else b)
+  let ps := splitCopyLog b
+  if ps.length > 1 then optimizeCore f (onPieces f (optimizeRun f) ps b) else optimizeRun f b
 
 theorem searchStage_good {f : Fork} {ρ : Nat → List UInt8} {s0 s1 : State} {b b2 : EffBlock}
     (hρ : TagsFit ρ) (hl : s0.stack.length ≤ 1024) (hg : Good f ρ s0 s1 b2) :
@@ -164,24 +184,23 @@ theorem optimizeCore_good {f : Fork} {ρ : Nat → List UInt8} {b : EffBlock} {s
   have h2 := tryOpt_good hρ hl h1 (EffBlock.greedy f (EffBlock.tryCand f b (segOpt f b)))
   exact windowStage_good hρ hl (searchStage_good hρ hl h2)
 
+theorem onPieces_good {f : Fork} {ρ : Nat → List UInt8} {b : EffBlock} {s0 s1 : State}
+    (hρ : TagsFit ρ) (hl : s0.stack.length ≤ 1024) (hg : Good f ρ s0 s1 b)
+    (g : EffBlock → EffBlock) (ps : List EffBlock) : Good f ρ s0 s1 (onPieces f g ps b) := by
+  unfold onPieces; split
+  · exact EffBlock.tryCand_good hρ hl hg _
+  · exact hg
+
 /-- **Optimiser soundness.** For every tag assignment, if the assembled original runs from
     `s0` to `s1`, the assembled optimised block reaches `s1` except pc, with no less gas. -/
 theorem EffBlock.optimize_sound {f : Fork} {ρ : Nat → List UInt8} {b : EffBlock} {s0 s1 : State}
     (hρ : TagsFit ρ) (hl : s0.stack.length ≤ 1024)
     (h : EffBlock.run f (assemble ρ b) s0 = some s1) : Good f ρ s0 s1 (EffBlock.optimize f b) := by
-  unfold EffBlock.optimize
+  unfold EffBlock.optimize optimizeRun
+  dsimp only
   split
   · exact good_refl h
-  have h0 : Good f ρ s0 s1 (let ps := splitGasDep b
-      if ps.length > 1 then EffBlock.tryCand f b (ps.flatMap (optimizeCore f)) else b) := by
-    dsimp only; split
-    · exact EffBlock.tryCand_good hρ hl (good_refl h) _
-    · exact good_refl h
-  dsimp only at h0 ⊢
-  generalize (if (splitGasDep b).length > 1 then
-    EffBlock.tryCand f b ((splitGasDep b).flatMap (optimizeCore f)) else b) = b0 at h0 ⊢
-  exact optimizeCore_good hρ hl h0
-
+  split <;> exact optimizeCore_good hρ hl (onPieces_good hρ hl (good_refl h) _ _)
 
 /-- **End-to-end guarantee.** With the assembled optimised block in the code at `pc`, the
     specification steps to the frame the assembled original reaches, except `pc`, with at

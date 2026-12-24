@@ -4,9 +4,8 @@ import sys
 from evmdis import disasm, read_code
 
 ENDS = {"JUMPDEST", "JUMP", "JUMPI", "STOP", "RETURN", "REVERT", "INVALID", "SELFDESTRUCT", "CALL",
-        "CALLCODE", "DELEGATECALL", "STATICCALL", "CREATE", "CREATE2", "PC", "GAS", "EXP", "CALLDATACOPY",
-        "CODECOPY", "EXTCODECOPY", "RETURNDATACOPY", "MCOPY", "MSIZE", "RETURNDATASIZE",
-        "LOG0", "LOG1", "LOG2", "LOG3", "LOG4"}
+        "CALLCODE", "DELEGATECALL", "STATICCALL", "CREATE", "CREATE2", "PC", "GAS", "EXP",
+        "EXTCODECOPY", "RETURNDATACOPY", "MSIZE", "RETURNDATASIZE"}
 
 code = read_code(sys.argv[1])[int(sys.argv[2]):int(sys.argv[3]) if len(sys.argv) > 3 else None]
 cur, start = [], 0

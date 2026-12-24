@@ -14,6 +14,8 @@ namespace MemOp
 def arity : MemOp → Nat
   | MLOAD | SLOAD | TLOAD => 1
   | MSTORE | MSTORE8 | SSTORE | TSTORE | KECCAK256 => 2
+  | CALLDATACOPY | CODECOPY | MCOPY => 3
+  | LOG n => n.val + 2
 
 def pushes : MemOp → Bool
   | MLOAD | SLOAD | TLOAD | KECCAK256 => true
@@ -30,6 +32,10 @@ def costAt (m : MemOp) (args : List UInt256) (s : State) : Nat :=
   | TLOAD, _ => Gas.baseCost s.fork .TLOAD
   | TSTORE, _ => Gas.baseCost s.fork .TSTORE
   | KECCAK256, off :: size :: _ => Gas.keccakTotal s off size
+  | CALLDATACOPY, dst :: _ :: sz :: _ => Gas.calldatacopyTotal s dst sz
+  | CODECOPY, dst :: _ :: sz :: _ => Gas.codecopyTotal s dst sz
+  | MCOPY, dst :: src :: sz :: _ => Gas.mcopyTotal s dst src sz
+  | LOG n, off :: size :: _ => Gas.logTotal s n off size
   | _, _ => 0
 
 /-- Result (if any) and the frame after the operation, ignoring stack and gas. -/
@@ -73,6 +79,28 @@ def apply (m : MemOp) (args : List UInt256) (s : State) : List UInt256 × State 
   | KECCAK256, off :: size :: _ =>
     ([EvmSemantics.keccak256 (MachineState.readPadded s.memory off.toNat size.toNat)],
      { s with activeWords := s.activeWordsAfterUInt256 off.toNat size.toNat })
+  | CALLDATACOPY, dst :: src :: sz :: _ =>
+    ([], { s with
+      activeWords := s.activeWordsAfterUInt256 dst.toNat sz.toNat
+      memory := MachineState.writeBytes s.memory
+        (MachineState.readPadded s.executionEnv.calldata src.toNat sz.toNat) dst.toNat })
+  | CODECOPY, dst :: src :: sz :: _ =>
+    ([], { s with
+      activeWords := s.activeWordsAfterUInt256 dst.toNat sz.toNat
+      memory := MachineState.writeBytes s.memory
+        (MachineState.readPadded s.executionEnv.code src.toNat sz.toNat) dst.toNat })
+  | MCOPY, dst :: src :: sz :: _ =>
+    ([], { s with
+      memory := MachineState.writeBytes s.memory
+        (MachineState.readPadded s.memory src.toNat sz.toNat) dst.toNat
+      activeWords := s.activeWordsAfterUInt256_2 dst.toNat sz.toNat src.toNat sz.toNat })
+  | LOG n, off :: size :: topics =>
+    ([], { s with
+      activeWords := s.activeWordsAfterUInt256 off.toNat size.toNat
+      substate := s.substate.appendLog
+        { address := s.executionEnv.address
+          topics := (topics.take n.val).toArray
+          data := MachineState.readPadded s.memory off.toNat size.toNat } })
   | _, _ => ([], s)
 
 /-- Conditions besides stack shape and gas, given `g` gas left before the op: SSTORE's
@@ -81,7 +109,7 @@ def guard (m : MemOp) (s : State) (g : Nat) : Bool :=
   match m with
   | SSTORE => s.executionEnv.permitStateMutation &&
       !Gas.sstoreSentry s.fork (g - Gas.baseCost s.fork .SSTORE)
-  | TSTORE => s.executionEnv.permitStateMutation
+  | TSTORE | LOG _ => s.executionEnv.permitStateMutation
   | _ => true
 
 /-- The guard depends on the gas left. -/
@@ -102,7 +130,17 @@ theorem MemOp.exec_eq (m : MemOp) (s : State) :
         some { r.2 with stack := r.1 ++ s.stack.drop m.arity,
                         gasAvailable := s.gasAvailable - m.costAt (s.stack.take m.arity) s }
       else none := by
-  rcases hs : s.stack with _ | ⟨a, _ | ⟨b, rest⟩⟩ <;> cases m <;>
+  by_cases hlog : ∃ n, m = LOG n
+  · obtain ⟨n, rfl⟩ := hlog
+    rcases hs : s.stack with _ | ⟨a, _ | ⟨b, rest⟩⟩
+    · simp [MemOp.exec, MemOp.arity, hs]
+    · simp [MemOp.exec, MemOp.arity, hs]
+    simp only [MemOp.exec, hs, MemOp.arity, MemOp.pushes, MemOp.costAt, MemOp.apply, MemOp.guard,
+      List.take_succ_cons, List.drop_succ_cons, List.length_cons, List.take_take, Nat.min_self,
+      Nat.add_le_add_iff_right, Bool.false_eq_true, ↓reduceIte, Nat.add_zero, List.nil_append]
+    split <;> split <;> first | rfl | (exfalso; simp_all; done) | (exfalso; simp_all; omega)
+  replace hlog : ∀ n, m ≠ LOG n := fun n h => hlog ⟨n, h⟩
+  rcases hs : s.stack with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩ <;> cases m <;> (try exact absurd rfl (hlog _)) <;>
     simp_all [MemOp.exec, MemOp.arity, MemOp.pushes, MemOp.costAt, MemOp.apply, MemOp.guard] <;>
     (try split) <;> (try split) <;> simp_all <;> omega
 
@@ -219,16 +257,17 @@ theorem conc_effs_append {σ : State} {stk R X : List UInt256} {S : SState}
 theorem MemOp.costAt_congr (m : MemOp) (vals : List UInt256) (t : State) (stk : List UInt256)
     (g : Nat) (p : UInt256) :
     m.costAt vals { t with stack := stk, gasAvailable := g, pc := p } = m.costAt vals t := by
-  cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> rfl
+  cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩ <;> rfl
 
+set_option maxHeartbeats 1000000 in
 theorem MemOp.apply_congr (m : MemOp) (vals : List UInt256) (t : State) (stk : List UInt256)
     (g : Nat) (p : UInt256) : m.apply vals { t with stack := stk, gasAvailable := g, pc := p } =
     ((m.apply vals t).1, { (m.apply vals t).2 with stack := stk, gasAvailable := g, pc := p }) := by
-  cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> rfl
+  cases t; cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩ <;> rfl
 
 theorem MemOp.apply_env (m : MemOp) (vals : List UInt256) (t : State) :
     EnvEq (m.apply vals t).2 t := by
-  cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, l⟩⟩ <;>
+  cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩ <;>
     simp_all [MemOp.apply, EnvEq, AccountMap.get_set_same]
 
 theorem MemOp.guard_congr (m : MemOp) (t : State) (stk : List UInt256) (g' : Nat) (p : UInt256)
@@ -445,7 +484,7 @@ theorem EffFinal_none_of_fail {f : Fork} {s0 : State} {b : EffBlock} {X1 X' : Ef
 theorem MemOp.apply_res (m : MemOp) (vals : List UInt256) (t : State)
     (h : m.arity ≤ vals.length) :
     (m.apply vals t).1 = if m.pushes then [(m.apply vals t).1.headD 0] else [] := by
-  cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> simp_all [MemOp.apply, MemOp.arity,
+  cases m <;> rcases vals with _ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩ <;> simp_all [MemOp.apply, MemOp.arity,
       MemOp.pushes]
 
 theorem conc_push {σ : State} {stk R : List UInt256} {v : UInt256} {ts : List Term} {d : Nat}

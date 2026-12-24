@@ -9,6 +9,7 @@ open EvmSemantics EvmSemantics.EVM
 
 inductive MemOp
   | MLOAD | MSTORE | MSTORE8 | SLOAD | SSTORE | TLOAD | TSTORE | KECCAK256
+  | CALLDATACOPY | CODECOPY | MCOPY | LOG (n : Fin 5)
   deriving DecidableEq, Repr, Inhabited, Ord, Hashable
 
 namespace MemOp
@@ -16,10 +17,12 @@ namespace MemOp
 def toOp : MemOp → Operation
   | MLOAD => .MLOAD | MSTORE => .MSTORE | MSTORE8 => .MSTORE8 | SLOAD => .SLOAD
   | SSTORE => .SSTORE | TLOAD => .TLOAD | TSTORE => .TSTORE | KECCAK256 => .KECCAK256
+  | CALLDATACOPY => .CALLDATACOPY | CODECOPY => .CODECOPY | MCOPY => .MCOPY | LOG n => .Log ⟨n⟩
 
 def byte : MemOp → UInt8
   | MLOAD => 0x51 | MSTORE => 0x52 | MSTORE8 => 0x53 | SLOAD => 0x54 | SSTORE => 0x55
   | TLOAD => 0x5c | TSTORE => 0x5d | KECCAK256 => 0x20
+  | CALLDATACOPY => 0x37 | CODECOPY => 0x39 | MCOPY => 0x5e | LOG n => 0xa0 + UInt8.ofNat n.val
 
 /-- Effect on the frame, minus `pc`; `none` on underflow, overflow, out of gas or a
     static-context violation. -/
@@ -100,6 +103,45 @@ def exec (m : MemOp) (s : State) : Option State :=
         gasAvailable := s.gasAvailable - Gas.keccakTotal s off size
         activeWords := s.activeWordsAfterUInt256 off.toNat size.toNat }
     else none
+  | CALLDATACOPY, dst :: src :: sz :: rest =>
+    if Gas.calldatacopyTotal s dst sz ≤ s.gasAvailable ∧ rest.length ≤ 1024 then
+      some { s with
+        stack := rest
+        gasAvailable := s.gasAvailable - Gas.calldatacopyTotal s dst sz
+        activeWords := s.activeWordsAfterUInt256 dst.toNat sz.toNat
+        memory := MachineState.writeBytes s.memory
+          (MachineState.readPadded s.executionEnv.calldata src.toNat sz.toNat) dst.toNat }
+    else none
+  | CODECOPY, dst :: src :: sz :: rest =>
+    if Gas.codecopyTotal s dst sz ≤ s.gasAvailable ∧ rest.length ≤ 1024 then
+      some { s with
+        stack := rest
+        gasAvailable := s.gasAvailable - Gas.codecopyTotal s dst sz
+        activeWords := s.activeWordsAfterUInt256 dst.toNat sz.toNat
+        memory := MachineState.writeBytes s.memory
+          (MachineState.readPadded s.executionEnv.code src.toNat sz.toNat) dst.toNat }
+    else none
+  | MCOPY, dst :: src :: sz :: rest =>
+    if Gas.mcopyTotal s dst src sz ≤ s.gasAvailable ∧ rest.length ≤ 1024 then
+      some { s with
+        stack := rest
+        gasAvailable := s.gasAvailable - Gas.mcopyTotal s dst src sz
+        memory := MachineState.writeBytes s.memory
+          (MachineState.readPadded s.memory src.toNat sz.toNat) dst.toNat
+        activeWords := s.activeWordsAfterUInt256_2 dst.toNat sz.toNat src.toNat sz.toNat }
+    else none
+  | LOG n, off :: size :: rest =>
+    if s.executionEnv.permitStateMutation = true ∧ n.val ≤ rest.length ∧
+        Gas.logTotal s n off size ≤ s.gasAvailable ∧ (rest.drop n.val).length ≤ 1024 then
+      some { s with
+        stack := rest.drop n.val
+        gasAvailable := s.gasAvailable - Gas.logTotal s n off size
+        activeWords := s.activeWordsAfterUInt256 off.toNat size.toNat
+        substate := s.substate.appendLog
+          { address := s.executionEnv.address
+            topics := (rest.take n.val).toArray
+            data := MachineState.readPadded s.memory off.toNat size.toNat } }
+    else none
   | _, _ => none
 
 end MemOp
@@ -157,7 +199,9 @@ def EffBlock.run (f : Fork) : EffBlock → State → Option State
 def EffBlock.encode (b : EffBlock) : List UInt8 := b.flatMap EffInstr.bytes
 
 theorem opcodeOf_mem (m : MemOp) : Decode.opcodeOf m.byte = some m.toOp := by
-  cases m <;> rfl
+  cases m with
+  | LOG n => revert n; decide
+  | _ => rfl
 
 theorem decodedOp_mem {s : State} {m : MemOp}
     (hc : CodeAt s.executionEnv.code s.pc.toNat [m.byte])
@@ -259,6 +303,46 @@ theorem EffInstr.exec_step {s s' : State} {x : EffInstr} (hr : Ready s)
         (offset := off) (size := sz) (rest := rest) (h_op := hop) (h_stack := hs)
         (h_gas := hcond.1)
         (h_cap := by simp [hs, Operation.pushArity, Operation.popArity]; omega))
+    · rcases hs : s.stack with _ | ⟨dst, _ | ⟨src, _ | ⟨sz, rest⟩⟩⟩
+      · simp [MemOp.exec, hs] at hx
+      · simp [MemOp.exec, hs] at hx
+      · simp [MemOp.exec, hs] at hx
+      memcase
+      exact Step.running hr.running hr.notPrecompile (StepRunning.calldatacopy (s := s)
+        (destOff := dst) (srcOff := src) (sz := sz) (rest := rest) (h_op := hop) (h_stack := hs)
+        (h_gas := hcond.1)
+        (h_cap := by simp [hs, Operation.pushArity, Operation.popArity]; omega))
+    · rcases hs : s.stack with _ | ⟨dst, _ | ⟨src, _ | ⟨sz, rest⟩⟩⟩
+      · simp [MemOp.exec, hs] at hx
+      · simp [MemOp.exec, hs] at hx
+      · simp [MemOp.exec, hs] at hx
+      memcase
+      exact Step.running hr.running hr.notPrecompile (StepRunning.codecopy (s := s)
+        (destOff := dst) (srcOff := src) (sz := sz) (rest := rest) (h_op := hop) (h_stack := hs)
+        (h_gas := hcond.1)
+        (h_cap := by simp [hs, Operation.pushArity, Operation.popArity]; omega))
+    · rcases hs : s.stack with _ | ⟨dst, _ | ⟨src, _ | ⟨sz, rest⟩⟩⟩
+      · simp [MemOp.exec, hs] at hx
+      · simp [MemOp.exec, hs] at hx
+      · simp [MemOp.exec, hs] at hx
+      memcase
+      exact Step.running hr.running hr.notPrecompile (StepRunning.mcopy (s := s)
+        (destOff := dst) (srcOff := src) (sz := sz) (rest := rest) (h_op := hop) (h_stack := hs)
+        (h_gas := hcond.1)
+        (h_cap := by simp [hs, Operation.pushArity, Operation.popArity]; omega))
+    · rename_i n
+      rcases hs : s.stack with _ | ⟨off, _ | ⟨sz, rest⟩⟩
+      · simp [MemOp.exec, hs] at hx
+      · simp [MemOp.exec, hs] at hx
+      memcase
+      obtain ⟨hperm, hn, hgas, hcap⟩ := hcond
+      exact Step.running hr.running hr.notPrecompile (StepRunning.log (s := s) (n := n)
+        (offset := off) (size := sz) (topics := rest.take n.val) (rest := rest.drop n.val)
+        (h_op := hop) (h_perm := hperm) (h_topics_n := by simp [hn])
+        (h_stack := by simp [hs]) (h_gas := hgas)
+        (h_cap := by
+          simp only [List.length_drop] at hcap
+          simp [hs, Operation.pushArity, Operation.popArity]; omega))
 
 theorem effect_preserves {f : Fork} {x : EffInstr} {s s1 : State} (h : x.effect f s = some s1) :
     s1.halt = s.halt ∧ s1.executionEnv = s.executionEnv := by

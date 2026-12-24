@@ -69,11 +69,20 @@ and prints it with every block optimised. Assemble a contract from it with
 `solc --experimental --import-asm-json` (solc 0.8.35 and later; up to 0.8.34 it is
 `solc --import-asm-json`, which rejects `--experimental`), giving it that contract's `asm` object.
 
+Both take `-j N` before the command to optimise blocks on N threads (default 1).
+
 For bytecode without solc assembly (Geas, Huff, deployed code), `scripts/blocks.py <file.bin> <start>
 [<end>] | cut -f2` splits it into basic blocks for `optimize`. A byte saved by shortening a pushed
 jump target (`PUSH2 0x00a6` to `PUSH1 0xa6`) is not a real saving there: in raw bytecode every target
 after a change moves. To check a change applied to the source, `scripts/disdiff.py <old.bin> <new.bin>`
 lists every differing instruction that is not a jump target or code length moved by the shift.
+
+`evmopt retsize <runtime.hex> <out.hex> <calldata.hex>...` is a separate, opt-in step for contracts
+that make no calls and use one constant hundreds of times per call, such as hash loops: it keeps the
+constant in `RETURNDATASIZE`. The calldata files pick the constant; they run with empty storage and no
+value. The output has passed the same proven check (`retsize_spec`, below) as
+`evmopt verify-retsize <original.hex> <candidate.hex>` runs. Calls that use the constant rarely cost
+more.
 
 ## What is proven
 
@@ -118,6 +127,13 @@ and no more expensive in gas, so nothing needs to be proven about how candidates
 `evmopt verify "<original>" "<candidate>"` runs the same checker on a rewrite you supply
 (`EffBlock.check_spec`).
 
+`retsize_spec` in `EvmOpt/RetSize.lean` is the theorem about whole contracts, for `retsize` and `verify-retsize`: if
+the original halts (`STOP`, `RETURN`, `REVERT`, `INVALID` or a bad jump), then the accepted rewrite,
+given `primeGas + 11` more gas for its entry sequence, halts the same way with the same output,
+storage, balances, logs and refunds, and no less gas left. It assumes Shanghai or later, call depth
+below 1024 and the identity precompile in place. It says nothing about runs where the original runs out
+of gas, overflows the stack or breaks a static call.
+
 ## Comparing with gasol
 
 The 28 contracts of gasol's corpus that gasol finishes (24426 blocks); evmopt at af3414d, gasol
@@ -142,7 +158,8 @@ Per contract: [`benchmark-details.md`](benchmark-details.md); to reproduce, see 
 - `Checks.lean` — axiom pins of the headline theorems.
 - `Tests/` — `#guard` regression tests, kernel-checked gasol counterexamples.
 - `scripts/` — `benchmark.py`, `run_gasol.py`, `gasol_tmp.py`, `gasol_diff.sh`; for raw bytecode
-  `blocks.py`, `disdiff.py` (sharing the disassembler `evmdis.py`).
+  `blocks.py`, `disdiff.py` (sharing the disassembler `evmdis.py`);
+  `optimize-fe-sphincs.sh <pq-contracts> <outdir>` runs `retsize` on the Fe SPHINCS-160 verifiers.
 - `web/` — the website: `build-wasm.sh` compiles evmopt to WebAssembly after `lake build`;
   `test.mjs` runs that build under Node 24+; `.github/workflows/pages.yml` deploys it.
 

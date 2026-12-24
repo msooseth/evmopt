@@ -53,13 +53,20 @@ def webRebuild (input results : String) : String :=
   | .error e, _ => errJson e
   | _, .error e => errJson e
 
-/-- `webBlocks`, `webOptimizeBlock` on each block, `webRebuild`; `.error` on bad input. -/
-def webOptimizeAll (fork input : String) : Except String String := do
+/-- The items of each block of `webBlocks`. -/
+def webItems (input : String) : Except String (Array Json) := do
   let bs ← Json.parse (webBlocks input)
   if let .ok e := bs.getObjValAs? String "error" then throw e
-  let res ← (← bs.getObjValAs? (Array Json) "blocks").mapM fun b => do
-    let r ← Json.parse (webOptimizeBlock fork (← b.getObjVal? "items").compress)
-    pure ((r.getObjVal? "items").toOption.getD .null)
+  (← bs.getObjValAs? (Array Json) "blocks").mapM (·.getObjVal? "items")
+
+/-- The optimised items of one block, `null` if unchanged. -/
+def webOptimizeItems (fork : String) (items : Json) : Except String Json := do
+  let r ← Json.parse (webOptimizeBlock fork items.compress)
+  pure ((r.getObjVal? "items").toOption.getD .null)
+
+/-- `webItems`, `webOptimizeItems` on each block, `webRebuild`; `.error` on bad input. -/
+def webOptimizeAll (fork input : String) : Except String String := do
+  let res ← (← webItems input).mapM (webOptimizeItems fork)
   pure (webRebuild input (Json.arr res).compress)
 
 end EvmOpt

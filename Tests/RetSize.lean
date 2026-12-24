@@ -35,3 +35,16 @@ def prime := "5b5f5f603e5f60045afa50"
 -- INVALID stays INVALID
 #guard accepts "603e5f50 5bfe" ("61000656 5bfe" ++ prime ++ "603e5f50 61000456")
 #guard !accepts "603e5f50 5bfe" ("61000656 5b00" ++ prime ++ "603e5f50 61000456")
+
+def proposed (a : String) (runs : Nat) : Option Nat :=
+  match RetSize.propose (hex a) #[.replicate (hex a).size runs] with
+  | .ok (some r) => if accepts a (r.code.toList.foldl (fun s b =>
+      s ++ String.ofList [Nat.digitChar (b.toNat / 16), Nat.digitChar (b.toNat % 16)]) "")
+    then some r.const.toNat else none
+  | _ => none
+
+#guard proposed orig 1000 = some 62
+-- 32 and 62 tie: either PUSH can go if the other is widened
+#guard (proposed "603e5f50 5b603e5f5260205ff3" 1000).any [32, 62].contains
+#guard proposed orig 10 = none
+#guard proposed "603e5f50 5b5a5f5260205ff3" 1000 = none

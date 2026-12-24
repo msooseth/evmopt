@@ -77,11 +77,12 @@ jump target (`PUSH2 0x00a6` to `PUSH1 0xa6`) is not a real saving there: in raw 
 after a change moves. To check a change applied to the source, `scripts/disdiff.py <old.bin> <new.bin>`
 lists every differing instruction that is not a jump target or code length moved by the shift.
 
-`scripts/retsize.py <runtime.hex> <out.hex> <calldata.hex>...` (needs geth's `evm`) is a separate,
-opt-in step for contracts that make no calls and use one constant hundreds of times per call, such as
-hash loops: it keeps the constant in `RETURNDATASIZE`. It writes only what
-`evmopt verify-retsize <original.hex> <candidate.hex>` accepts, and that check is proven
-(`retsize_spec`, below). Calls that use the constant rarely cost more.
+`evmopt retsize <runtime.hex> <out.hex> <calldata.hex>...` is a separate, opt-in step for contracts
+that make no calls and use one constant hundreds of times per call, such as hash loops: it keeps the
+constant in `RETURNDATASIZE`. The calldata files pick the constant; they run with empty storage and no
+value. The output has passed the same proven check (`retsize_spec`, below) as
+`evmopt verify-retsize <original.hex> <candidate.hex>` runs. Calls that use the constant rarely cost
+more.
 
 ## What is proven
 
@@ -126,7 +127,7 @@ and no more expensive in gas, so nothing needs to be proven about how candidates
 `evmopt verify "<original>" "<candidate>"` runs the same checker on a rewrite you supply
 (`EffBlock.check_spec`).
 
-`retsize_spec` in `EvmOpt/RetSize.lean` is the theorem about whole contracts, for `verify-retsize`: if
+`retsize_spec` in `EvmOpt/RetSize.lean` is the theorem about whole contracts, for `retsize` and `verify-retsize`: if
 the original halts (`STOP`, `RETURN`, `REVERT`, `INVALID` or a bad jump), then the accepted rewrite,
 given `primeGas + 11` more gas for its entry sequence, halts the same way with the same output,
 storage, balances, logs and refunds, and no less gas left. It assumes Shanghai or later, call depth
@@ -157,7 +158,7 @@ Per contract: [`benchmark-details.md`](benchmark-details.md); to reproduce, see 
 - `Checks.lean` — axiom pins of the headline theorems.
 - `Tests/` — `#guard` regression tests, kernel-checked gasol counterexamples.
 - `scripts/` — `benchmark.py`, `run_gasol.py`, `gasol_tmp.py`, `gasol_diff.sh`; for raw bytecode
-  `blocks.py`, `disdiff.py`, `retsize.py` (sharing the disassembler `evmdis.py`).
+  `blocks.py`, `disdiff.py` (sharing the disassembler `evmdis.py`).
 - `web/` — the website: `build-wasm.sh` compiles evmopt to WebAssembly after `lake build`;
   `test.mjs` runs that build under Node 24+; `.github/workflows/pages.yml` deploys it.
 

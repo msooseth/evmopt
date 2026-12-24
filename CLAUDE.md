@@ -18,9 +18,9 @@ reference clones only; none of the clones are tracked in this repo.
 - Headline: `EffBlock.optimize_spec` (`Optimize`). It rests on `EffBlock.check_sound_tags`
   (`EffCheck`), `EffBlock.srun_eq_run` (`EffLift`), `EffBlock.run_spec` (`EffRun`) and
   `norm_eval` (`Norm`). `evmopt verify` rests on `EffBlock.check_spec`.
-- Whole contracts: `retsize_spec` (`RetSize`), for `verify-retsize`. It rests on `PStep.step` (`Prog`),
+- Whole contracts: `retsize_spec` (`RetSize`), for `retsize` and `verify-retsize`. It rests on `PStep.step` (`Prog`),
   `known_step` (`Facts`, stack values across jumps), `prime_steps` and `sim_halts` (`ProgSim`).
-  All trusted, with `Sim` and `Prime`; `RetSearch` (the certificate) is not.
+  All trusted, with `Sim` and `Prime`; `RetSearch` (the rewrite and its certificate) is not.
 - One checker: `EffBlock.check`; `StackBlock.check` is it on base instructions.
 - Naming: stack-only blocks are `StackBlock` (instructions `Instr`), blocks with memory/storage
   effects are `EffBlock` (instructions `EffInstr`); each family's functions live in its type's
@@ -33,7 +33,8 @@ reference clones only; none of the clones are tracked in this repo.
 - `lake exe evmopt optimize <blocks.txt>` optimises gasol-format blocks (one per line);
   `lake exe evmopt optimize-asm <asm.json>` a `solc --combined-json asm` document;
   `lake exe evmopt verify "<original>" "<candidate>"` validates a claimed rewrite;
-  `lake exe evmopt verify-retsize <original.hex> <candidate.hex>` a `scripts/retsize.py` rewrite.
+  `lake exe evmopt retsize <runtime.hex> <out.hex> <calldata.hex>...` keeps a hot constant in
+  `RETURNDATASIZE`; `verify-retsize <original.hex> <candidate.hex>` checks such a rewrite.
   `optimize`, `optimize-asm` and `stats` take `-j N` (before the command) to use N threads; default 1.
 - Website (`web/`, deployed by `.github/workflows/pages.yml`): after `lake build`,
   `web/build-wasm.sh` builds `web/dist/` (Lean as wasm64; caches under `web/.build/`), and

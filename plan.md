@@ -88,7 +88,7 @@ memory/storage rewrites (its alias analysis looks wrong: `gasol-bugs.md` 16-18).
 ### 10. Constant in RETURNDATASIZE (whole contract) [wip]
 An identity call at entry makes `RETURNDATASIZE` (2 gas) a constant K, which replaces `PUSH K` and
 `DUP`s of slots that always hold K (3 gas). Pays from about 150 uses per call; Fe SPHINCS-160: 538-549
-gas. `scripts/retsize.py` proposes, `RetSize.check` decides (`retsize_spec`). Opt-in: calls that use K
+gas. `RetSize.propose` proposes, `RetSize.check` decides (`retsize_spec`). Opt-in: calls that use K
 rarely get dearer (about 165 gas on early reverts), so it is outside "no more gas".
 - [todo] Runs where the original fails otherwise (out of gas, stack overflow, static violation).
 - [todo] The same for solc asm, where the assembler places the entry code.

@@ -222,6 +222,23 @@ def verifyRetsize (a b : String) : IO UInt32 := do
   | .ok K => IO.println s!"valid: RETURNDATASIZE is {K.toNat}"; return 0
   | .error e => IO.println s!"rejected: {e}"; return 1
 
+def writeHex (path : String) (b : ByteArray) : IO Unit := do
+  let d (n : Nat) : Char := "0123456789abcdef".toList[n]!
+  IO.FS.writeFile path ("0x" ++ String.ofList (b.toList.flatMap fun x => [d (x.toNat / 16), d (x.toNat % 16)]))
+
+def retsize (jobs : Nat) (f : Fork) (path out : String) (calls : List String) : IO UInt32 := do
+  if ¬ f ≥ .Shanghai then IO.eprintln "retsize needs Shanghai or later"; return 1
+  let code ← readHex path
+  let cnts ← parMap jobs (RetSize.profile f code) (← calls.toArray.mapM readHex)
+  match RetSize.propose code cnts with
+  | .error e => IO.eprintln s!"{path}: {e}"; return 1
+  | .ok none => IO.println "no constant pays for the call"; return 0
+  | .ok (some r) =>
+    writeHex out r.code
+    IO.println s!"RETURNDATASIZE is {r.const.toNat}: about {r.uses / cnts.size - r.cost} gas saved per call \
+      ({r.cost} spent at entry); bytes {code.size} -> {r.code.size}"
+    return 0
+
 /-- `-j N` and `--fork F`, in any order, before the command. -/
 partial def parseOpts : Nat → String → List String → Option (Nat × String × List String)
   | _, fork, "-j" :: n :: rest => match n.toNat? with
@@ -241,7 +258,8 @@ def main (args : List String) : IO UInt32 := do
                         return 0
   | ["optimize", path] => optimizeFile jobs f path; return 0
   | ["verify", a, b] => verifyPair f a b
+  | "retsize" :: path :: out :: c :: calls => retsize jobs f path out (c :: calls)
   | ["verify-retsize", a, b] => verifyRetsize a b
   | _ =>
-    IO.eprintln "usage: evmopt [-j THREADS] [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | verify-retsize <original.hex> <candidate.hex> | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
+    IO.eprintln "usage: evmopt [-j THREADS] [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | retsize <runtime.hex> <out.hex> <calldata.hex>... | verify-retsize <original.hex> <candidate.hex> | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
     return 2

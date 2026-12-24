@@ -148,4 +148,4 @@ Per contract: [`benchmark-details.md`](benchmark-details.md); to reproduce, see 
 
 ## License
 
-GPL-3.0, the same as GASOL; see `LICENSE`. The evm-semantics dependency is Apache-2.0.
+AGPL-3.0; see `LICENSE`. The evm-semantics dependency is Apache-2.0.

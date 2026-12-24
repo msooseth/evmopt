@@ -12,6 +12,19 @@ mkdir -p "$2/calldata"
 out=$(realpath "$2")
 cores=$(lscpu -p=core | grep -v '^#' | sort -u | wc -l)
 
+# ABI encoding of verify(bytes,bytes,bytes), arguments in hex
+verify_calldata() {
+  local arg size padded offset=$((3 * 32)) head="" tail=""
+  for arg in "$@"; do
+    size=$((${#arg} / 2))
+    padded=$(((size + 31) / 32 * 32))
+    head+=$(printf '%064x' "$offset")
+    tail+=$(printf '%064x' "$size")$arg$(printf '%*s' $((2 * (padded - size))) "" | tr ' ' 0)
+    offset=$((offset + 32 + padded))
+  done
+  echo "de8f50a1$head$tail"
+}
+
 cd "$(dirname "$0")/.."
 evmopt=.lake/build/bin/evmopt
 
@@ -19,7 +32,13 @@ echo "Building evmopt"
 LEAN_NUM_THREADS=$cores lake build evmopt
 
 echo "Writing the reference signatures as calldata"
-python3 scripts/sphincs_calldata.py "$contracts/fe/src/sphincs_160_vectors.fe" "$out/calldata"
+rm -f "$out"/calldata/*.hex
+count=0
+while read -r key && read -r message && read -r signature; do
+  verify_calldata "$key" "$message" "$signature" > "$out/calldata/$(printf %02d $count).hex"
+  count=$((count + 1))
+done < <(grep -oP 'decode_hex\("\K[0-9a-f]*(?="\))' "$contracts/fe/src/sphincs_160_vectors.fe")
+echo "$count calldata files"
 
 for build in os o2 o2-max; do
   original=$contracts/fe-sphincs-160/build/lean_sphincs_160.sonatina-$build.runtime.hex

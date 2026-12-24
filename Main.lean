@@ -202,6 +202,26 @@ def optimizeAsm (jobs : Nat) (fork path : String) : IO UInt32 := do
     | .ok res => IO.println (webRebuild input (Json.arr res).compress); return 0
     | .error e => IO.eprintln s!"{path}: {e}"; return 1
 
+def readHex (path : String) : IO ByteArray := do
+  let cs := ((← IO.FS.readFile path).trimAscii.toString.toList)
+  let cs := if cs.take 2 == ['0', 'x'] then cs.drop 2 else cs
+  let digit (c : Char) : Option Nat :=
+    if c.isDigit then some (c.toNat - 48) else
+    if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 87) else
+    if 'A' ≤ c ∧ c ≤ 'F' then some (c.toNat - 55) else none
+  let rec go : List Char → ByteArray → Option ByteArray
+    | [], acc => some acc
+    | a :: b :: r, acc => do go r (acc.push (UInt8.ofNat (16 * (← digit a) + (← digit b))))
+    | _, _ => none
+  match go cs .empty with
+  | some b => return b
+  | none => throw (IO.userError s!"{path}: not hex")
+
+def verifyRetsize (a b : String) : IO UInt32 := do
+  match RetSize.verify (← readHex a) (← readHex b) with
+  | .ok K => IO.println s!"valid: RETURNDATASIZE is {K.toNat}"; return 0
+  | .error e => IO.println s!"rejected: {e}"; return 1
+
 /-- `-j N` and `--fork F`, in any order, before the command. -/
 partial def parseOpts : Nat → String → List String → Option (Nat × String × List String)
   | _, fork, "-j" :: n :: rest => match n.toNat? with
@@ -221,6 +241,7 @@ def main (args : List String) : IO UInt32 := do
                         return 0
   | ["optimize", path] => optimizeFile jobs f path; return 0
   | ["verify", a, b] => verifyPair f a b
+  | ["verify-retsize", a, b] => verifyRetsize a b
   | _ =>
-    IO.eprintln "usage: evmopt [-j THREADS] [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
+    IO.eprintln "usage: evmopt [-j THREADS] [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | verify-retsize <original.hex> <candidate.hex> | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
     return 2

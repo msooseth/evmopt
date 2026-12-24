@@ -1,7 +1,8 @@
 # Make RETURNDATASIZE (2 gas) a constant with one identity call at entry, and use it for the PUSH/DUPs (3 gas)
-# of that constant; traces of the calldata files (needs geth's evm) pick the constant.
+# of that constant; traces of the calldata files (needs geth's evm) pick the constant. Writes only what
+# `evmopt verify-retsize` (run `lake build` first) accepts.
 # usage: retsize.py <runtime.hex> <out.hex> <calldata.hex>...
-import sys, json, subprocess, collections, tempfile, concurrent.futures as F
+import sys, os, json, subprocess, collections, tempfile, concurrent.futures as F
 from evmdis import disasm, read_code
 code=read_code(sys.argv[1]); ins=disasm(code); at={p:i for i,(p,_,_) in enumerate(ins)}
 BAD={"CALL","CALLCODE","DELEGATECALL","STATICCALL","CREATE","CREATE2","RETURNDATASIZE","RETURNDATACOPY","MSIZE","GAS","CODESIZE","CODECOPY","EXTCODECOPY"}
@@ -146,5 +147,12 @@ with F.ThreadPoolExecutor(10) as ex:
         b=build(K); r=list(ex.map(lambda f:run(b.hex(),f),vec)); ok=all(x[1]==y[1] for x,y in zip(base,r))
         d=sum(x[0]-y[0] for x,y in zip(base,r))/len(vec); res.append((d,K,b,r)); print(f"K={hex(K)}: mean saving {d:.0f} gas, {'results agree' if ok else 'RESULTS DIFFER'}, bytes {len(code)} -> {len(b)}")
 d,K,b,r=max(res); 
-if d>0: open(sys.argv[2],"w").write("0x"+b.hex()); print("wrote",sys.argv[2],"max gas",max(x[0] for x in base),"->",max(x[0] for x in r))
+if d>0:
+    evmopt=os.path.join(os.path.dirname(os.path.abspath(__file__)),"../.lake/build/bin/evmopt")
+    with tempfile.NamedTemporaryFile("w",suffix=".hex") as t:
+        t.write(b.hex()); t.flush()
+        v=subprocess.run([evmopt,"verify-retsize",sys.argv[1],t.name],capture_output=True,text=True)
+    print("evmopt:",(v.stdout+v.stderr).strip())
+    if v.returncode: sys.exit("not written")
+    open(sys.argv[2],"w").write("0x"+b.hex()); print("wrote",sys.argv[2],"max gas",max(x[0] for x in base),"->",max(x[0] for x in r))
 else: print("no constant pays for the call")

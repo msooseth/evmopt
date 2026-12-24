@@ -78,8 +78,10 @@ after a change moves. To check a change applied to the source, `scripts/disdiff.
 lists every differing instruction that is not a jump target or code length moved by the shift.
 
 `scripts/retsize.py <runtime.hex> <out.hex> <calldata.hex>...` (needs geth's `evm`) is a separate,
-**unproven** step for contracts that make no calls and use one constant hundreds of times per call,
-such as hash loops: it keeps the constant in `RETURNDATASIZE`. Calls that use it rarely cost more.
+opt-in step for contracts that make no calls and use one constant hundreds of times per call, such as
+hash loops: it keeps the constant in `RETURNDATASIZE`. It writes only what
+`evmopt verify-retsize <original.hex> <candidate.hex>` accepts, and that check is proven
+(`retsize_spec`, below). Calls that use the constant rarely cost more.
 
 ## What is proven
 
@@ -123,6 +125,13 @@ so it replaces the current block `b` only if the checker accepts it and it is ch
 and no more expensive in gas, so nothing needs to be proven about how candidates are found.
 `evmopt verify "<original>" "<candidate>"` runs the same checker on a rewrite you supply
 (`EffBlock.check_spec`).
+
+`retsize_spec` in `EvmOpt/RetSize.lean` is the theorem about whole contracts, for `verify-retsize`: if
+the original halts (`STOP`, `RETURN`, `REVERT`, `INVALID` or a bad jump), then the accepted rewrite,
+given `primeGas + 11` more gas for its entry sequence, halts the same way with the same output,
+storage, balances, logs and refunds, and no less gas left. It assumes Shanghai or later, call depth
+below 1024 and the identity precompile in place. It says nothing about runs where the original runs out
+of gas, overflows the stack or breaks a static call.
 
 ## Comparing with gasol
 

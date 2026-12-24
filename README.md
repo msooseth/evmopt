@@ -158,7 +158,8 @@ Per contract: [`benchmark-details.md`](benchmark-details.md); to reproduce, see 
 - `Checks.lean` — axiom pins of the headline theorems.
 - `Tests/` — `#guard` regression tests, kernel-checked gasol counterexamples.
 - `scripts/` — `benchmark.py`, `run_gasol.py`, `gasol_tmp.py`, `gasol_diff.sh`; for raw bytecode
-  `blocks.py`, `disdiff.py` (sharing the disassembler `evmdis.py`).
+  `blocks.py`, `disdiff.py` (sharing the disassembler `evmdis.py`);
+  `optimize-fe-sphincs.sh <pq-contracts> <outdir>` runs `retsize` on the Fe SPHINCS-160 verifiers.
 - `web/` — the website: `build-wasm.sh` compiles evmopt to WebAssembly after `lake build`;
   `test.mjs` runs that build under Node 24+; `.github/workflows/pages.yml` deploys it.
 

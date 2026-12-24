@@ -186,6 +186,14 @@ structure Proposal where
   cost : Nat
   code : ByteArray
 
+/-- The rewrite for a constant the user names. -/
+def proposeConst (code : ByteArray) (K : UInt256) : Except String (ByteArray × Nat) := do
+  let T ← fixpoint code (.replicate code.size []) [(0, [])]
+  let (new, sites) ← rewrite code T #[] K
+  if sites.isEmpty then throw s!"nothing to replace: no instruction always pushes {K.toNat}"
+  let _ ← verify code new
+  return (new, sites.length)
+
 /-- The rewrite that saves most over the profiled calls, if any does; it has passed `check`. -/
 def propose (code : ByteArray) (cnts : Array (Array Nat)) : Except String (Option Proposal) := do
   let T ← fixpoint code (.replicate code.size []) [(0, [])]

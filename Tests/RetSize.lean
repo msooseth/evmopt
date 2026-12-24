@@ -1,6 +1,6 @@
 import EvmOpt
 
-open EvmOpt
+open EvmOpt EvmSemantics
 
 def hex (s : String) : ByteArray :=
   let d (c : Char) : Nat := if c.isDigit then c.toNat - 48 else c.toNat - 87
@@ -48,3 +48,6 @@ def proposed (a : String) (runs : Nat) : Option Nat :=
 #guard (proposed "603e5f50 5b603e5f5260205ff3" 1000).any [32, 62].contains
 #guard proposed orig 10 = none
 #guard proposed "603e5f50 5b5a5f5260205ff3" 1000 = none
+
+#guard (RetSize.proposeConst (hex orig) (UInt256.ofNat 62)).toOption.any (·.2 == 1)
+#guard (RetSize.proposeConst (hex orig) (UInt256.ofNat 61)).toOption.isNone

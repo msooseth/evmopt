@@ -33,8 +33,8 @@ reference clones only; none of the clones are tracked in this repo.
 - `lake exe evmopt optimize <blocks.txt>` optimises gasol-format blocks (one per line);
   `lake exe evmopt optimize-asm <asm.json>` a `solc --combined-json asm` document;
   `lake exe evmopt verify "<original>" "<candidate>"` validates a claimed rewrite;
-  `lake exe evmopt retsize <runtime.hex> <out.hex> <calldata.hex>...` keeps a hot constant in
-  `RETURNDATASIZE`; `verify-retsize <original.hex> <candidate.hex>` checks such a rewrite.
+  `lake exe evmopt retsize --const K <runtime.hex> <out.hex>` keeps K in `RETURNDATASIZE` (calldata
+  files after `<out.hex>` instead of `--const K` pick the constant); `verify-retsize <original.hex> <candidate.hex>` checks such a rewrite.
   `optimize`, `optimize-asm` and `stats` take `-j N` (before the command) to use N threads; default 1.
 - Run builds, sweeps and benchmarks on about as many cores as the machine has: physical cores
   (`lscpu -p=core | grep -v '^#' | sort -u | wc -l`), less one or two if someone is working on it

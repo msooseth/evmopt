@@ -239,6 +239,17 @@ def retsize (jobs : Nat) (f : Fork) (path out : String) (calls : List String) : 
       ({r.cost} spent at entry); bytes {code.size} -> {r.code.size}"
     return 0
 
+def retsizeConst (k path out : String) : IO UInt32 := do
+  let K := k.toNat?.getD 0
+  if K = 0 ∨ K > 4096 then IO.eprintln "--const takes a number from 1 to 4096"; return 2
+  let code ← readHex path
+  match RetSize.proposeConst code (UInt256.ofNat K) with
+  | .error e => IO.eprintln s!"{path}: {e}"; return 1
+  | .ok (new, sites) =>
+    writeHex out new
+    IO.println s!"RETURNDATASIZE is {K} in {sites} places; bytes {code.size} -> {new.size}"
+    return 0
+
 /-- `-j N` and `--fork F`, in any order, before the command. -/
 partial def parseOpts : Nat → String → List String → Option (Nat × String × List String)
   | _, fork, "-j" :: n :: rest => match n.toNat? with
@@ -258,8 +269,9 @@ def main (args : List String) : IO UInt32 := do
                         return 0
   | ["optimize", path] => optimizeFile jobs f path; return 0
   | ["verify", a, b] => verifyPair f a b
+  | ["retsize", "--const", k, path, out] => retsizeConst k path out
   | "retsize" :: path :: out :: c :: calls => retsize jobs f path out (c :: calls)
   | ["verify-retsize", a, b] => verifyRetsize a b
   | _ =>
-    IO.eprintln "usage: evmopt [-j THREADS] [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | retsize <runtime.hex> <out.hex> <calldata.hex>... | verify-retsize <original.hex> <candidate.hex> | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
+    IO.eprintln "usage: evmopt [-j THREADS] [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | retsize (--const K <runtime.hex> <out.hex> | <runtime.hex> <out.hex> <calldata.hex>...) | verify-retsize <original.hex> <candidate.hex> | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
     return 2

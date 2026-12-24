@@ -77,10 +77,11 @@ jump target (`PUSH2 0x00a6` to `PUSH1 0xa6`) is not a real saving there: in raw 
 after a change moves. To check a change applied to the source, `scripts/disdiff.py <old.bin> <new.bin>`
 lists every differing instruction that is not a jump target or code length moved by the shift.
 
-`evmopt retsize <runtime.hex> <out.hex> <calldata.hex>...` is a separate, opt-in step for contracts
+`evmopt retsize --const K <runtime.hex> <out.hex>` is a separate, opt-in step for contracts
 that make no calls and use one constant hundreds of times per call, such as hash loops: it keeps the
-constant in `RETURNDATASIZE`. The calldata files pick the constant; they run with empty storage and no
-value. The output has passed the same proven check (`retsize_spec`, below) as
+constant K in `RETURNDATASIZE`. If you don't know which constant is hot, give sample calls instead of
+`--const`: `evmopt retsize <runtime.hex> <out.hex> <calldata.hex>...` runs them, with empty storage and
+no value, and picks the one that saves most. The output has passed the same proven check (`retsize_spec`, below) as
 `evmopt verify-retsize <original.hex> <candidate.hex>` runs. Calls that use the constant rarely cost
 more.
 
@@ -158,8 +159,7 @@ Per contract: [`benchmark-details.md`](benchmark-details.md); to reproduce, see 
 - `Checks.lean` — axiom pins of the headline theorems.
 - `Tests/` — `#guard` regression tests, kernel-checked gasol counterexamples.
 - `scripts/` — `benchmark.py`, `run_gasol.py`, `gasol_tmp.py`, `gasol_diff.sh`; for raw bytecode
-  `blocks.py`, `disdiff.py` (sharing the disassembler `evmdis.py`);
-  `optimize-fe-sphincs.sh <pq-contracts> <outdir>` runs `retsize` on the Fe SPHINCS-160 verifiers.
+  `blocks.py`, `disdiff.py` (sharing the disassembler `evmdis.py`).
 - `web/` — the website: `build-wasm.sh` compiles evmopt to WebAssembly after `lake build`;
   `test.mjs` runs that build under Node 24+; `.github/workflows/pages.yml` deploys it.
 

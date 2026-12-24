@@ -11,7 +11,7 @@ J=${JOBS:-$(nproc)}
 # Lean modules defining specialisations that our C reuses; linked, but never initialised
 EXTRA="Lean.Util.Profiler Lean.Server.Test.Runner Lean.Parser.Types Lean.Linter.List
   Lean.Elab.BuiltinCommand Lean.Data.Lsp.Communication Lean.PrettyPrinter.Delaborator.TopDownAnalyze
-  Lean.Server.Watchdog Lean.Widget.Diff Lean.Elab.Import"
+  Lean.Server.Watchdog Lean.Widget.Diff Lean.Elab.Import Std.Http.Protocol.H1.Parser"
 
 mkdir -p "$B" "$OUT"
 if [ ! -d "$B/lean4" ]; then
@@ -72,7 +72,7 @@ OBJS=$( (sed "s|.*|$CORE/&.o|" "$B/mods/core.txt"; for m in $EXTRA; do echo "$CO
 em++ -O2 -sMEMORY64=1 -fwasm-exceptions -Wl,--gc-sections -sERROR_ON_UNDEFINED_SYMBOLS=0 \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker,node \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=128MB -sSTACK_SIZE=64MB -sMAXIMUM_MEMORY=4GB \
-  -sEXPORTED_FUNCTIONS=_web_init,_web_blocks,_web_optimize_block,_web_rebuild,_free \
+  -sEXPORTED_FUNCTIONS=_web_init,_web_blocks,_web_optimize_block,_web_rebuild,_web_retsize,_free \
   -sEXPORTED_RUNTIME_METHODS=stringToNewUTF8,UTF8ToString \
   $OBJS "$B/obj"/*.o "$RT/libleanrt.a" -o "$OUT/evmopt.js" 2> "$B/link.log" || { cat "$B/link.log"; exit 1; }
 if grep 'undefined symbol' "$B/link.log" | grep -v 'undefined symbol: uv_'; then

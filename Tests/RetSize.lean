@@ -2,12 +2,7 @@ import EvmOpt
 
 open EvmOpt EvmSemantics
 
-def hex (s : String) : ByteArray :=
-  let d (c : Char) : Nat := if c.isDigit then c.toNat - 48 else c.toNat - 87
-  let rec go : List Char → ByteArray → ByteArray
-    | a :: b :: r, acc => go r (acc.push (UInt8.ofNat (16 * d a + d b)))
-    | _, acc => acc
-  go (s.toList.filter (· != ' ')) .empty
+def hex (s : String) : ByteArray := (ofHex s).get!
 
 def accepts (a b : String) : Bool := (RetSize.verify (hex a) (hex b)).toOption.isSome
 
@@ -38,9 +33,7 @@ def prime := "5b5f5f603e5f60045afa50"
 
 def proposed (a : String) (runs : Nat) : Option Nat :=
   match RetSize.propose (hex a) #[.replicate (hex a).size runs] with
-  | .ok (some r) => if accepts a (r.code.toList.foldl (fun s b =>
-      s ++ String.ofList [Nat.digitChar (b.toNat / 16), Nat.digitChar (b.toNat % 16)]) "")
-    then some r.const.toNat else none
+  | .ok (some (r, _)) => if accepts a (toHex r.code) then some r.const.toNat else none
   | _ => none
 
 #guard proposed orig 1000 = some 62
@@ -49,5 +42,6 @@ def proposed (a : String) (runs : Nat) : Option Nat :=
 #guard proposed orig 10 = none
 #guard proposed "603e5f50 5b5a5f5260205ff3" 1000 = none
 
-#guard (RetSize.proposeConst (hex orig) (UInt256.ofNat 62)).toOption.any (·.2 == 1)
-#guard (RetSize.proposeConst (hex orig) (UInt256.ofNat 61)).toOption.isNone
+#guard (RetSize.proposeConst (hex orig) 62).toOption.any (·.sites.length == 1)
+#guard (RetSize.proposeConst (hex orig) 61).toOption.isNone
+#guard (RetSize.proposeConst (hex orig) 0).toOption.isNone

@@ -1,4 +1,6 @@
 import EvmOpt.SolcAsm
+import EvmOpt.Hex
+import EvmOpt.RetSearch
 
 /-! String-in, string-out entry points of the website (`web/`); `evmopt optimize-asm` runs
     the same three steps in sequence. -/
@@ -52,6 +54,32 @@ def webRebuild (input results : String) : String :=
     out.compress
   | .error e, _ => errJson e
   | _, .error e => errJson e
+
+/-- `evmopt retsize`: `code` with the constant `K` in `RETURNDATASIZE`, or if `K` is empty, the one that
+    pays most over `calls` (one calldata per line). All in hex. -/
+@[export evmopt_retsize]
+def webRetsize (fork code K calls : String) : String :=
+  match go with
+  | .error e => errJson e
+  | .ok j => j.compress
+where
+  bytes (what s : String) : Except String ByteArray :=
+    (ofHex s).elim (throw s!"{what} is not hex") pure
+  go : Except String Json := do
+    let f := (parseFork fork).getD .Cancun
+    if ¬ f ≥ .Shanghai then throw "this needs Shanghai or later"
+    let code ← bytes "the bytecode" code
+    let json (r : RetSize.Proposal) (more : List (String × Json)) : Json := .mkObj <|
+      [("code", .str (toHex r.code)), ("const", toJson r.const.toNat), ("places", toJson r.sites.length),
+       ("cost", toJson r.cost), ("bytes", toJson [code.size, r.code.size])] ++ more
+    if !K.isEmpty then
+      let some k := K.toNat? | throw "the constant must be a decimal number"
+      return json (← RetSize.proposeConst code k) []
+    let calls ← ((calls.splitOn "\n").filter (!·.trimAscii.isEmpty)).mapM (bytes "a sample call")
+    if calls.isEmpty then throw "give the constant, or sample calls to find it"
+    match ← RetSize.propose code (calls.toArray.map (RetSize.profile f code)) with
+    | none => throw "no constant is used often enough in these calls to pay for itself"
+    | some (r, saved) => return json r [("saved", toJson saved)]
 
 /-- The items of each block of `webBlocks`. -/
 def webItems (input : String) : Except String (Array Json) := do

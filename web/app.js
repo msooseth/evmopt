@@ -20,6 +20,8 @@ const call = (w, fn, ...args) => new Promise((resolve, reject) => {
   w.postMessage({ id, fn, args });
 });
 
+const isHex = s => /^\s*(0x)?[0-9a-f\s]+$/i.test(s);
+
 async function optimize() {
   const input = $('input').value.trim();
   if (!input) return;
@@ -28,6 +30,16 @@ async function optimize() {
   $('result').hidden = true;
   const t0 = performance.now();
   try {
+    if (isHex(input)) {
+      $('status').textContent = 'Working…';
+      const r = JSON.parse(await call(workers[0], 'web_retsize', $('fork').value, input,
+        $('constant').value.trim(), $('calls').value));
+      if (r.error) throw new Error(r.error);
+      renderBytecode(r);
+      $('status').textContent = `${((performance.now() - t0) / 1000).toFixed(1)} s`;
+      $('run').disabled = false;
+      return;
+    }
     const parsed = JSON.parse(await call(workers[0], 'web_blocks', input));
     if (parsed.error) throw new Error(parsed.error);
     const blocks = parsed.blocks;
@@ -47,6 +59,26 @@ async function optimize() {
     $('status').textContent = 'Error: ' + e.message;
   }
   $('run').disabled = false;
+}
+
+function show(file, type) {
+  URL.revokeObjectURL($('download').href);
+  $('download').href = URL.createObjectURL(new Blob([output], { type }));
+  $('download').download = file;
+  $('totals').hidden = $('details').hidden = type === 'text/plain';
+  $('result').hidden = false;
+}
+
+function renderBytecode(r) {
+  output = r.code;
+  const verdict = r.saved === undefined
+    ? `It costs ${r.cost} gas at the start of every call and saves 1 gas per use, so it pays off only in calls ` +
+      `that use ${r.const} more than ${r.cost} times.`
+    : `It saves <b>about ${r.saved} gas per call</b> on average over your sample calls, after the ${r.cost} gas ` +
+      `it costs at the start of every call. Calls that end early can cost up to ${r.cost} gas more.`;
+  $('summary').innerHTML = `The constant <b>${r.const}</b> now comes from <code>RETURNDATASIZE</code> in ` +
+    `${r.places} place${r.places === 1 ? '' : 's'}. ${verdict} Size: ${r.bytes[0]} → ${r.bytes[1]} bytes.`;
+  show('optimised.hex', 'text/plain');
 }
 
 function render(blocks, results) {
@@ -71,11 +103,14 @@ function render(blocks, results) {
   $('blocks').innerHTML = '<tr><th>contract</th><th>gas</th><th>original</th><th>optimised</th></tr>' +
     changed.map(([c, r]) => `<tr><td>${esc(c)}</td><td>${r.gas[0]} → ${r.gas[1]}</td>` +
       `<td><code>${esc(r.before)}</code></td><td><code>${esc(r.after)}</code></td></tr>`).join('');
-  $('download').href = URL.createObjectURL(new Blob([output], { type: 'application/json' }));
-  $('result').hidden = false;
+  show('optimised.json', 'application/json');
 }
 
-$('file').onchange = async () => { $('input').value = await $('file').files[0].text(); };
+$('input').oninput = () => { $('bytecode').hidden = !isHex($('input').value); };
+$('file').onchange = async () => {
+  $('input').value = await $('file').files[0].text();
+  $('input').oninput();
+};
 $('run').onclick = optimize;
 $('copy').onclick = () => navigator.clipboard.writeText(output);
 if (!wasm64) {

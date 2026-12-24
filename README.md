@@ -81,7 +81,7 @@ lists every differing instruction that is not a jump target or code length moved
 that make no calls and use one constant hundreds of times per call, such as hash loops: it keeps the
 constant K in `RETURNDATASIZE`. If you don't know which constant is hot, give sample calls instead of
 `--const`: `evmopt retsize <runtime.hex> <out.hex> <calldata.hex>...` runs them, with empty storage and
-no value, and picks the one that saves most. The output has passed the same proven check (`retsize_spec`, below) as
+no value, and picks the one that saves most. The website does both, for bytecode pasted in hex. The output has passed the same proven check (`retsize_spec`, below) as
 `evmopt verify-retsize <original.hex> <candidate.hex>` runs. Calls that use the constant rarely cost
 more.
 

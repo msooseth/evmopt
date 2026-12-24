@@ -34,8 +34,8 @@ Open items are marked `[todo]` or `[wip]`; finished items are deleted (git histo
   creates). Self-code observation (`CODECOPY` over the contract's own code) is assumed not
   to depend on the optimised bytes.
 - **Website:** a static GitHub Pages site in `web/`: plain HTML + JS (no npm, no build step),
-  input `solc --combined-json asm` only, output the optimised asm JSON (for
-  `solc --import-asm-json`), default fork as the CLI, no gasol. Lean runs as wasm64
+  input `solc --combined-json asm`, output the optimised asm JSON (for
+  `solc --import-asm-json`); or runtime bytecode in hex, output from `retsize`; default fork as the CLI, no gasol. Lean runs as wasm64
   (Emscripten Memory64): Lean dropped its wasm32 target after v4.15. Recent browsers only.
 
 ## Open work

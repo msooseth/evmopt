@@ -16,6 +16,7 @@ import EvmOpt.Prime
 import EvmOpt.ProgSim
 import EvmOpt.RetSize
 import EvmOpt.RetSearch
+import EvmOpt.Hex
 import EvmOpt.Asm
 import EvmOpt.SolcAsm
 import EvmOpt.Diag

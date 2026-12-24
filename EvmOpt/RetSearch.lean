@@ -28,21 +28,25 @@ def succs (code : ByteArray) (p : Nat) (A : AStk) : Option (List (Nat × AStk)) 
   | .stop, _ | .ret, _ | .revert, _ | .invalid, _ => return []
   | _, _ => none
 
+/-- `A` joined into the table at `p`; `none` if it adds nothing. -/
+def join (T : Table) (p : Nat) (A : AStk) : Option (AStk × List AStk) :=
+  match (T.at p).find? (·.length == A.length) with
+  | some B =>
+    if leStk A B then none
+    else some (List.zipWith joinVal B A, (T.at p).filter (·.length != A.length))
+  | none => some (A, T.at p)
+
+-- one self-recursive function: mutual tail calls overflow the wasm stack
 partial def fixpoint (code : ByteArray) (T : Table) : List (Nat × AStk) → Except String Table
   | [] => .ok T
   | (p, A) :: work =>
-    let here := T.at p
-    match here.find? (·.length == A.length) with
-    | some B =>
-      if leStk A B then fixpoint code T work
-      else go p (List.zipWith joinVal B A) (here.filter (·.length != A.length)) work
-    | none => go p A here work
-where
-  go (p : Nat) (A : AStk) (rest : List AStk) (work : List (Nat × AStk)) : Except String Table :=
-    if p ≥ code.size then .error s!"control runs off the end of the code" else
-    match succs code p A with
-    | none => .error s!"instruction at {p} is not supported, or a jump there is not resolved"
-    | some l => fixpoint code (T.set! p (A :: rest)) (l ++ work)
+    if p ≥ code.size then .error "control runs off the end of the code" else
+    match join T p A with
+    | none => fixpoint code T work
+    | some (A, rest) =>
+      match succs code p A with
+      | none => .error s!"instruction at {p} is not supported, or a jump there is not resolved"
+      | some l => fixpoint code (T.set! p (A :: rest)) (l ++ work)
 
 /-- Pair up the instructions of a block at `p` in the original and `x` in the rewrite. -/
 partial def walk (code code' : ByteArray) (sl p x : Nat) (L : Layout) : Layout :=
@@ -146,21 +150,23 @@ def rewrite (code : ByteArray) (T : Table) (cnt : Array Nat) (K : UInt256) :
     is[i]?.any fun (p, bs) => constAt T p bs == some K
   let count (i : Nat) : Nat := (is[i]?.bind fun x => cnt[x.1]?).getD 0
   let mut out := is
-  let mut used : Std.HashSet Nat := {}
+  let isSite := sites.foldl (·.set! · true) (Array.replicate is.size false)
+  let mut used := Array.replicate is.size false
   let mut done : List Nat := []
   for i in sites.mergeSort (count · ≥ count ·) do
-    if used.contains i then continue
+    if used[i]! then continue
     let some (p, bs) := is[i]? | continue
     if isPush bs then
       let n := bs.length - 1
-      let kSites := used.insertMany sites
-      let some w := (widener is kSites.contains i n).orElse fun _ => widener is used.contains i n
+      let taken := used
+      let some w := (widener is (fun j => taken[j]! || isSite[j]!) i n).orElse fun _ =>
+          widener is (taken[·]!) i n
         | continue
       let some (q, ws) := is[w]? | continue
       out := out.set! w (q, (Instr.push (List.replicate n 0 ++ ws.tail)).bytes)
-      used := used.insert w
+      used := used.set! w true
     out := out.set! i (p, [0x3d])
-    used := used.insert i
+    used := used.set! i true
     done := p :: done
   let body := out.foldl (fun b (_, bs) => bs.foldl ByteArray.push b) ByteArray.empty
   let push2 (n : Nat) : List UInt8 := [0x61, (n / 256).toUInt8, n.toUInt8, 0x56]
@@ -181,42 +187,49 @@ def rewrite (code : ByteArray) (T : Table) (cnt : Array Nat) (K : UInt256) :
 
 structure Proposal where
   const : UInt256
-  uses : Nat
-  /-- What the entry sequence costs. -/
+  /-- Where it is read from `RETURNDATASIZE`. -/
+  sites : List Nat
+  /-- What the entry sequence costs a call. -/
   cost : Nat
   code : ByteArray
 
-/-- The rewrite for a constant the user names. -/
-def proposeConst (code : ByteArray) (K : UInt256) : Except String (ByteArray × Nat) := do
-  let T ← fixpoint code (.replicate code.size []) [(0, [])]
-  let (new, sites) ← rewrite code T #[] K
+def entryCost (K : UInt256) : Nat :=
+  let s : State := default
+  primeGas { s with
+    substate := { s.substate with accessedAccounts := [Precompile.identityAddress] }
+    executionEnv := { s.executionEnv with fork := .Cancun } } K + 11
+
+def proposal (code : ByteArray) (T : Table) (cnt : Array Nat) (K : UInt256) :
+    Except String Proposal := do
+  let (new, sites) ← rewrite code T cnt K
   if sites.isEmpty then throw s!"nothing to replace: no instruction always pushes {K.toNat}"
   let _ ← verify code new
-  return (new, sites.length)
+  return { const := K, sites, cost := entryCost K, code := new }
 
-/-- The rewrite that saves most over the profiled calls, if any does; it has passed `check`. -/
-def propose (code : ByteArray) (cnts : Array (Array Nat)) : Except String (Option Proposal) := do
+/-- The rewrite for a constant the user names; it has passed `check`. -/
+def proposeConst (code : ByteArray) (K : Nat) : Except String Proposal := do
+  if K = 0 ∨ K > 4096 then throw "the constant must be from 1 to 4096"
+  proposal code (← fixpoint code (.replicate code.size []) [(0, [])]) #[] (UInt256.ofNat K)
+
+/-- The rewrite that saves most over the profiled calls, with what it saves per call, if any does; it
+    has passed `check`. -/
+def propose (code : ByteArray) (cnts : Array (Array Nat)) : Except String (Option (Proposal × Nat)) := do
   let T ← fixpoint code (.replicate code.size []) [(0, [])]
   let cnt := cnts.foldl (fun a b => Array.zipWith (· + ·) a b) (Array.replicate code.size 0)
-  let mut uses : Std.HashMap Nat Nat := {}
+  let mut uses := Array.replicate 4097 0
   for (p, bs) in sweep code do
     if let some v := constAt T p bs then
       if 0 < v.toNat ∧ v.toNat ≤ 4096 then
-        uses := uses.insert v.toNat (uses.getD v.toNat 0 + cnt[p]!)
-  let mut best : Option Proposal := none
+        uses := uses.modify v.toNat (· + cnt[p]!)
+  let mut best : Option (Proposal × Nat) := none
   let mut err : Option String := none
-  let warm : State := default
-  let warm := { warm with
-    substate := { warm.substate with accessedAccounts := [Precompile.identityAddress] }
-    executionEnv := { warm.executionEnv with fork := .Cancun } }
-  let gain (r : Proposal) : Int := (r.uses : Int) - r.cost * cnts.size
-  for (k, _) in (uses.toList.mergeSort (·.2 ≥ ·.2)).take 3 do
-    let K := UInt256.ofNat k
-    match (do let r ← rewrite code T cnt K; let _ ← verify code r.1; return r : Except String _) with
+  let used := (List.range 4097).filter (uses[·]! > 0)
+  for k in (used.mergeSort (uses[·]! ≥ uses[·]!)).take 3 do
+    match proposal code T cnt (UInt256.ofNat k) with
     | .error e => err := err <|> some e
-    | .ok (new, sites) =>
-      let r := { const := K, uses := (sites.map (cnt[·]!)).sum, cost := primeGas warm K + 11, code := new }
-      if gain r > 0 && best.all (gain r > gain ·) then best := some r
+    | .ok r =>
+      let saved := (r.sites.map (cnt[·]!)).sum / cnts.size - r.cost
+      if saved > (best.map (·.2)).getD 0 then best := some (r, saved)
   match best, err with
   | none, some e => throw e
   | b, _ => return b

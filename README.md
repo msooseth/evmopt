@@ -69,6 +69,8 @@ and prints it with every block optimised. Assemble a contract from it with
 `solc --experimental --import-asm-json` (solc 0.8.35 and later; up to 0.8.34 it is
 `solc --import-asm-json`, which rejects `--experimental`), giving it that contract's `asm` object.
 
+Both take `-j N` before the command to optimise blocks on N threads (default 1).
+
 For bytecode without solc assembly (Geas, Huff, deployed code), `scripts/blocks.py <file.bin> <start>
 [<end>] | cut -f2` splits it into basic blocks for `optimize`. A byte saved by shortening a pushed
 jump target (`PUSH2 0x00a6` to `PUSH1 0xa6`) is not a real saving there: in raw bytecode every target

@@ -3,13 +3,29 @@ import EvmOpt.Asm
 import EvmOpt.SolcAsm
 import EvmOpt.Web
 
-open EvmOpt EvmSemantics EvmSemantics.EVM
+open Lean EvmOpt EvmSemantics EvmSemantics.EVM
 
-def optimizeFile (f : Fork) (path : String) : IO Unit := do
+/-- `g` on every element, on `jobs` threads; results in input order. -/
+def parMap {α β : Type} (jobs : Nat) (g : α → β) (xs : Array α) : IO (Array β) := do
+  let next ← IO.mkRef 0
+  let res ← IO.mkRef (Array.replicate xs.size (none : Option β))
+  let rec worker : Nat → IO Unit
+    | 0 => pure ()
+    | fuel + 1 => do
+      let i ← next.modifyGet fun i => (i, i + 1)
+      if h : i < xs.size then
+        let y ← IO.lazyPure fun _ => g xs[i]
+        res.modify (·.set! i (some y))
+        worker fuel
+  let ts ← (List.range (min jobs xs.size)).mapM fun _ =>
+    IO.asTask (worker (xs.size + 1)) .dedicated
+  for t in ts do IO.ofExcept (← IO.wait t)
+  return (← res.get).filterMap id
+
+def optimizeFile (jobs : Nat) (f : Fork) (path : String) : IO Unit := do
   let text ← IO.FS.readFile path
-  for line in (text.splitOn "\n").filter (·.trimAscii.toString ≠ "") do
-    let items := parseBlock line
-    let out := optimizeItems f items
+  let blocks := ((text.splitOn "\n").filter (·.trimAscii.toString ≠ "")).toArray.map parseBlock
+  for (items, out) in blocks.zip (← parMap jobs (optimizeItems f) blocks) do
     IO.println s!"in:  {showItems items}"
     IO.println s!"out: {showItems out}"
     IO.println s!"     gas {itemsCost f items} -> {itemsCost f out}, \
@@ -167,36 +183,44 @@ def gasolCmp (f : Fork) (orig opt : String) (verbose : Bool) : IO Unit := do
     stack-op bytes {mSize.1} -> {mSize.2.1} (validated only {mSize.2.2})"
 
 /-- Our optimizer over every block of a solc asm json. -/
-def statsJson (f : Fork) (path : String) : IO Unit := do
+def statsJson (jobs : Nat) (f : Fork) (path : String) : IO Unit := do
   let j ← loadJson path
-  let mut before := 0; let mut after := 0; let mut sb := 0; let mut sa := 0; let mut n := 0
-  for (_, codes) in contractCodes j do
-    for code in codes do
-      for blk in splitBlocks (code.toList.map (solcItem f)) do
-        let out := optimizeItems f blk
-        n := n + 1
-        before := before + itemsCost f blk; after := after + itemsCost f out
-        sb := sb + itemsSize blk; sa := sa + itemsSize out
-  IO.println s!"{path}: {n} blocks, stack-op gas {before} -> {after}, stack-op bytes {sb} -> {sa}"
+  let blocks := ((contractCodes j).flatMap fun (_, codes) =>
+    codes.flatMap fun code => splitBlocks (code.toList.map (solcItem f))).toArray
+  let mut before := 0; let mut after := 0; let mut sb := 0; let mut sa := 0
+  for (blk, out) in blocks.zip (← parMap jobs (optimizeItems f) blocks) do
+    before := before + itemsCost f blk; after := after + itemsCost f out
+    sb := sb + itemsSize blk; sa := sa + itemsSize out
+  IO.println s!"{path}: {blocks.size} blocks, stack-op gas {before} -> {after}, stack-op bytes {sb} -> {sa}"
 
-def optimizeAsm (fork path : String) : IO UInt32 := do
-  match webOptimizeAll fork (← IO.FS.readFile path) with
-  | .ok out => IO.println out; return 0
+def optimizeAsm (jobs : Nat) (fork path : String) : IO UInt32 := do
+  let input ← IO.FS.readFile path
+  match webItems input with
   | .error e => IO.eprintln s!"{path}: {e}"; return 1
+  | .ok bs =>
+    match (← parMap jobs (webOptimizeItems fork) bs).mapM id with
+    | .ok res => IO.println (webRebuild input (Json.arr res).compress); return 0
+    | .error e => IO.eprintln s!"{path}: {e}"; return 1
+
+/-- `-j N` and `--fork F`, in any order, before the command. -/
+partial def parseOpts : Nat → String → List String → Option (Nat × String × List String)
+  | _, fork, "-j" :: n :: rest => match n.toNat? with
+    | some (n + 1) => parseOpts (n + 1) fork rest
+    | _ => none
+  | jobs, _, "--fork" :: name :: rest => parseOpts jobs name rest
+  | jobs, fork, rest => some (jobs, fork, rest)
 
 def main (args : List String) : IO UInt32 := do
-  let (fork, args) := match args with
-    | "--fork" :: name :: rest => (name, rest)
-    | rest => ("cancun", rest)
+  let (jobs, fork, args) := (parseOpts 1 "cancun" args).getD (1, "cancun", [])
   let f := (parseFork fork).getD .Cancun
   match args with
-  | ["optimize-asm", path] => optimizeAsm fork path
+  | ["optimize-asm", path] => optimizeAsm jobs fork path
   | ["gasolcmp", a, b] => gasolCmp f a b false; return 0
   | ["gasolcmp", "-v", a, b] => gasolCmp f a b true; return 0
-  | "stats" :: paths => for p in paths do statsJson f p
+  | "stats" :: paths => for p in paths do statsJson jobs f p
                         return 0
-  | ["optimize", path] => optimizeFile f path; return 0
+  | ["optimize", path] => optimizeFile jobs f path; return 0
   | ["verify", a, b] => verifyPair f a b
   | _ =>
-    IO.eprintln "usage: evmopt [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
+    IO.eprintln "usage: evmopt [-j THREADS] [--fork F] (optimize <blocks.txt> | optimize-asm <asm.json> | verify \"<original>\" \"<candidate>\" | stats <asm.json>... | gasolcmp [-v] <orig.json> <gasol.json>)"
     return 2

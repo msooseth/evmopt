@@ -30,6 +30,7 @@ reference clones only; none of the clones are tracked in this repo.
 - `lake exe evmopt optimize <blocks.txt>` optimises gasol-format blocks (one per line);
   `lake exe evmopt optimize-asm <asm.json>` a `solc --combined-json asm` document;
   `lake exe evmopt verify "<original>" "<candidate>"` validates a claimed rewrite.
+  `optimize`, `optimize-asm` and `stats` take `-j N` (before the command) to use N threads; default 1.
 - Website (`web/`, deployed by `.github/workflows/pages.yml`): after `lake build`,
   `web/build-wasm.sh` builds `web/dist/` (Lean as wasm64; caches under `web/.build/`), and
   `node web/test.mjs cancun <asm.json>` (Node 24+) must print what `evmopt optimize-asm` prints.
